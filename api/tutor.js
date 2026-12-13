@@ -14059,6 +14059,7 @@ Determine only whether the student's response functions as one valid Essential D
 A valid Essential Detail:
 - directly supports, explains, illustrates, demonstrates, or provides evidence for the accepted Main Idea;
 - makes the supporting relationship understandable from the student's response itself rather than requiring the reader to infer the connection from the surrounding Frame;
+- communicates identifiable supporting information without relying on unresolved references to earlier conversational responses; concise words and phrases remain acceptable when their meaning is clear within the Frame;
 - adds concrete information that is more specific than the Main Idea;
 - helps the reader understand how, why, when, where, what happened, what resulted, what example demonstrates the idea, or what evidence supports it;
 - can function as a fact, example, observation, explanation, event, condition, action, result, or piece of evidence;
@@ -14079,6 +14080,11 @@ supportingRelationshipExpressed test:
 - The supporting relationship may be expressed using different vocabulary from the Main Idea; exact word overlap is not required.
 - Example: "Notifications and messages can make it hard to disconnect." contains a relationship inside the detail, but it does not yet explain how being unable to disconnect supports the Main Idea "Social media can increase anxiety and stress." Therefore supportingRelationshipExpressed must be false.
 - Example: "Feeling like they always need to check notifications can keep teenagers tense and make it harder for them to relax." communicates the consequential connection in the student's own words. Therefore supportingRelationshipExpressed may be true even though it does not repeat the exact words "anxiety" or "stress."
+
+Independent articulation test:
+- functionsAsEssentialDetail must be false when the response depends on an unresolved reference to information expressed only in an earlier conversational turn.
+- A pronoun is acceptable when its referent is clear within the response or accepted Frame.
+- Do not require complete sentences when concise phrases communicate sufficient student-owned information.
 
 Specificity test:
 - specificEnough must be false when the response merely states a broad condition, requirement, or related idea without adding concrete supporting information.
@@ -14380,9 +14386,15 @@ async function validateEssentialDetailResponseGoverned(
       )
     );
 
+  const potentialUnresolvedReference =
+    /^(?:they|them|he|she|it|this|that|these|those)\b/i
+      .test(cleanText(response));
+
   const requiresSemanticEvidence =
     limitedResponseCanBeReviewed ||
-    substantiveResponseCanBeReviewed;
+    substantiveResponseCanBeReviewed ||
+    (deterministicResult?.valid === true &&
+      potentialUnresolvedReference);
 
   // --------------------------------------------------
   // STEP 3 — DETERMINISTIC FINAL RESULT
