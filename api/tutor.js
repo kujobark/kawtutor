@@ -2065,8 +2065,8 @@ const INSTRUCTIONAL_PLAYBOOK = {
         "increaseSpecificity",
 
       thinkingMove:
-        "Invite the student to make the response more specific by identifying one concrete fact, example, observation, explanation, or piece of evidence related to the accepted Main Idea. Do not infer or supply the missing information.",
-
+          "Address only the missing Essential Detail criterion. When the supporting relationship is established but the response relies on an unclear conversational reference, invite the student to express their own information and explanation together as one independently understandable Essential Detail. Otherwise, invite the student to make the response more specific by identifying concrete supporting information. Do not require complete sentences, repeat established thinking operations, or infer, combine, rewrite, or supply student thinking.",
+     
       communicationPattern:
         "briefReassuranceThenQuestion",
 
@@ -14538,16 +14538,22 @@ const relationshipEstablished =
     componentCriteriaStatus:
       "notSatisfied",
 
-    relationshipStatus:
-      "notEstablished",
+     relationshipStatus:
+      semanticEvidence.supportsMainIdea === true &&
+      semanticEvidence.supportingRelationshipExpressed === true &&
+      semanticEvidence.introducesSeparateMainIdea === false &&
+      semanticEvidence.confidence >= 0.9
+        ? "established"
+        : "notEstablished",
 
-    diagnosis:
-      semanticEvidence
-        .introducesSeparateMainIdea ===
-        true
-          ? "mainIdeaInsteadOfDetail"
-          : "relationshipNotEstablished",
-
+diagnosis:
+  semanticEvidence.introducesSeparateMainIdea === true
+    ? "mainIdeaInsteadOfDetail"
+    : semanticEvidence.supportsMainIdea === true &&
+      semanticEvidence.supportingRelationshipExpressed === true &&
+      semanticEvidence.confidence >= 0.9
+        ? "insufficientObservableEvidence"
+        : "relationshipNotEstablished",
     relationshipEvidence: {
       ...deterministicResult
         .relationshipEvidence,
