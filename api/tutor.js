@@ -14427,7 +14427,6 @@ const studentExpressedRelationship =
     ?.hasRelationshipLanguage === true;
 
 const relationshipEstablished =
-  studentExpressedRelationship === true &&
 
   semanticEvidence
     .supportsMainIdea === true &&
