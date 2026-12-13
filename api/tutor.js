@@ -8,7 +8,11 @@ const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 // CONFIG
 // ---------------------
 const DEFAULT_MODEL =
-  process.env.OPENAI_MODEL || "gpt-5.5";
+  process.env.OPENAI_MODEL || "gpt-6.2-sol";
+
+// GPT-6.2 Sol requires reasoning and does not accept temperature.
+// Preserve the original request settings when rolling back to GPT-5.5.
+const USE_GPT_62_SOL = DEFAULT_MODEL === "gpt-6.2-sol";
 
 // Transcript cap (avoid bloating state)
 const TRANSCRIPT_MAX_TURNS = 200;
@@ -763,11 +767,7 @@ Report only directly observable evidence from the current student interaction.`;
         model:
           DEFAULT_MODEL,
 
-        reasoning_effort:
-          "none",
-
-        temperature:
-          0,
+        ...(USE_GPT_62_SOL ? { reasoning_effort: "low" } : { reasoning_effort: "none", temperature: 0 }),
 
         response_format: {
           type:
@@ -4643,11 +4643,7 @@ Report only whether the student's current words provide evidence for each predet
         model:
           DEFAULT_MODEL,
 
-        reasoning_effort:
-          "none",
-
-        temperature:
-          0,
+        ...(USE_GPT_62_SOL ? { reasoning_effort: "low" } : { reasoning_effort: "none", temperature: 0 }),
 
         response_format: {
           type:
@@ -6684,11 +6680,7 @@ Treat these as independent observations.`;
         model:
           DEFAULT_MODEL,
 
-        reasoning_effort:
-          "none",
-
-        temperature:
-          0,
+        ...(USE_GPT_62_SOL ? { reasoning_effort: "low" } : { reasoning_effort: "none", temperature: 0 }),
 
         response_format: {
           type:
@@ -11625,8 +11617,7 @@ Ask exactly one question.`;
   try {
     const resp = await client.chat.completions.create({
       model: DEFAULT_MODEL,
-      reasoning_effort: "none",
-      temperature: 0,
+      ...(USE_GPT_62_SOL ? { reasoning_effort: "low" } : { reasoning_effort: "none", temperature: 0 }),
       messages: [
         { role: "system", content: system },
         { role: "user", content: user },
@@ -11747,11 +11738,7 @@ Return only the corrected student-facing response.
         model:
           DEFAULT_MODEL,
 
-        reasoning_effort:
-          "none",
-
-        temperature:
-          0,
+        ...(USE_GPT_62_SOL ? { reasoning_effort: "low" } : { reasoning_effort: "none", temperature: 0 }),
 
         messages: [
           {
@@ -12564,11 +12551,7 @@ Rules:
       await client.chat.completions.create({
         model: DEFAULT_MODEL,
 
-        reasoning_effort:
-          "none",
-
-        temperature:
-          0,
+        ...(USE_GPT_62_SOL ? { reasoning_effort: "low" } : { reasoning_effort: "none", temperature: 0 }),
 
         response_format: {
           type: "json_schema",
@@ -13376,11 +13359,7 @@ Does this response function as one major organizing Main Idea in this Frame?`;
         model:
           DEFAULT_MODEL,
 
-        reasoning_effort:
-          "none",
-
-        temperature:
-          0,
+        ...(USE_GPT_62_SOL ? { reasoning_effort: "low" } : { reasoning_effort: "none", temperature: 0 }),
 
         response_format: {
           type:
@@ -14162,11 +14141,7 @@ Determine whether the student's response functions as one essential detail benea
         model:
           DEFAULT_MODEL,
 
-        reasoning_effort:
-          "none",
-
-        temperature:
-          0,
+        ...(USE_GPT_62_SOL ? { reasoning_effort: "low" } : { reasoning_effort: "none", temperature: 0 }),
 
         response_format: {
           type:
@@ -15200,11 +15175,7 @@ Determine whether this response functions as a supported culminating understandi
         model:
           DEFAULT_MODEL,
 
-        reasoning_effort:
-          "none",
-
-        temperature:
-          0,
+        ...(USE_GPT_62_SOL ? { reasoning_effort: "low" } : { reasoning_effort: "none", temperature: 0 }),
 
         response_format: {
           type:
@@ -32229,7 +32200,7 @@ If uncertain, use code "und" and confidence < 0.6.`;
   try {
     const resp = await client.chat.completions.create({
       model: DEFAULT_MODEL,
-      temperature: 0,
+      ...(USE_GPT_62_SOL ? { reasoning_effort: "low" } : { temperature: 0 }),
       messages: [
         { role: "system", content: system },
         { role: "user", content: user },
@@ -32265,7 +32236,7 @@ Return ONLY one token: YES or NO or UNKNOWN.`;
   try {
     const resp = await client.chat.completions.create({
       model: DEFAULT_MODEL,
-      temperature: 0,
+      ...(USE_GPT_62_SOL ? { reasoning_effort: "low" } : { temperature: 0 }),
       messages: [
         { role: "system", content: system },
         { role: "user", content: input },
@@ -32292,7 +32263,7 @@ Rules:
   try {
     const resp = await client.chat.completions.create({
       model: DEFAULT_MODEL,
-      temperature: 0,
+      ...(USE_GPT_62_SOL ? { reasoning_effort: "low" } : { temperature: 0 }),
       messages: [
         { role: "system", content: system },
         { role: "user", content: q },
@@ -33400,11 +33371,7 @@ Determine whether the Assignment Context, Assignment Demand, and Shared Summary 
         model:
           DEFAULT_MODEL,
 
-        reasoning_effort:
-          "none",
-
-        temperature:
-          0,
+        ...(USE_GPT_62_SOL ? { reasoning_effort: "low" } : { reasoning_effort: "none", temperature: 0 }),
 
         response_format: {
           type:
@@ -36426,11 +36393,7 @@ Report only the student's apparent redirect/navigation meaning.`;
         model:
           DEFAULT_MODEL,
 
-        reasoning_effort:
-          "none",
-
-        temperature:
-          0,
+        ...(USE_GPT_62_SOL ? { reasoning_effort: "low" } : { reasoning_effort: "none", temperature: 0 }),
 
         response_format: {
           type:
@@ -36883,11 +36846,7 @@ Resolve only the missing navigation target reference.`;
         model:
           DEFAULT_MODEL,
 
-        reasoning_effort:
-          "none",
-
-        temperature:
-          0,
+        ...(USE_GPT_62_SOL ? { reasoning_effort: "low" } : { reasoning_effort: "none", temperature: 0 }),
 
         response_format: {
           type:
