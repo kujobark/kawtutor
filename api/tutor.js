@@ -40973,12 +40973,7 @@ if (
     instructionalFinding,
     progressionAuthorization,
 
-  capturedDetail:
-    priorRelationshipRepairActive &&
-    detailValidation.valid &&
-    originalAttemptedDetail
-      ? originalAttemptedDetail
-      : text,
+   capturedDetail: text,
 };
 };
 
