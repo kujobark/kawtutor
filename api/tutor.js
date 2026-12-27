@@ -40131,10 +40131,6 @@ if (
       return s;
     }
 
-    s.strengthenContext
-      .currentMainIdea =
-      currentMainIdea;
-
     // Hydrate the existing canonical Frame state so the
     // governed Main Idea architecture receives the same
     // evidence shape used by Build Mode.
@@ -40148,8 +40144,16 @@ if (
         ?.isAbout ||
       "";
 
+    // Preserve previously accepted Main Idea evidence
+    // while evaluating the student's new attempt.
+    const previousAcceptedMainIdea =
+      cleanText(
+        s.strengthenContext
+          ?.currentMainIdea || ""
+      );
+    
     s.frame.parentItems = [
-      currentMainIdea,
+      previousAcceptedMainIdea,
     ];
 
     s.frame.details = [
