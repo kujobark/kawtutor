@@ -3483,9 +3483,21 @@ function getActiveGuidedConstructionContext(
       getStage(safeState) || ""
     );
 
+  // Strengthen works with a partial Frame. Resolve its
+  // active component from the governed instructional
+  // location, not the structural Build stage.
+  const instructionalLocation =
+    safeState.interactionMode === "strengthen"
+      ? buildGuidedConstructionInstructionalLocation(
+          safeState
+        )
+      : null;
+
   const frameComponent =
     cleanText(
-      getBaseStage(rawStage) || ""
+      instructionalLocation?.frameComponent ||
+      getBaseStage(rawStage) ||
+      ""
     );
 
   const componentRules =
