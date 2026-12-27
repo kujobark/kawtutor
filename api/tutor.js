@@ -39966,10 +39966,6 @@ if (
     return s;
   }
 
-  s.strengthenContext
-    .currentSoWhat =
-    currentSoWhat;
-
   // ----------------------------------------------
   // Hydrate canonical Frame context so governed
   // So What validation receives the same evidence
@@ -40009,12 +40005,17 @@ if (
       () => []
     );
 
-  // The student's existing So What is the proposed
-  // revision target. Do not save it to frame.soWhat
-  // before governed validation.
-  s.frame.soWhat =
-    "";
+  // Preserve previously accepted So What evidence
+  // while evaluating the student's new attempt.
+  const previousAcceptedSoWhat =
+    cleanText(
+      s.strengthenContext
+        ?.currentSoWhat || ""
+    );
 
+  s.frame.soWhat =
+    previousAcceptedSoWhat;
+      
   const {
   soWhatValidation,
   instructionalFinding,
@@ -40052,6 +40053,11 @@ if (
       }
     );
   }
+
+  // Preserve the governed So What evidence
+  // after validation and progression authorization.
+  s.strengthenContext.currentSoWhat =
+    capturedSoWhat;
 
   s.frame.soWhat =
     capturedSoWhat;
