@@ -40197,10 +40197,6 @@ if (
     return s;
   }
 
-  s.strengthenContext
-    .currentEssentialDetail =
-    currentEssentialDetail;
-
   const supportingMainIdea =
     cleanText(
       s.strengthenContext
@@ -40222,16 +40218,25 @@ if (
     supportingMainIdea,
   ];
 
+  // Preserve previously accepted Essential Detail
+  // evidence while evaluating the student's new attempt.
+  const previousAcceptedDetail =
+    cleanText(
+      s.strengthenContext
+        ?.currentEssentialDetail || ""
+    );
+
   s.frame.details = [
-    [
-      currentEssentialDetail,
-    ],
+    previousAcceptedDetail
+      ? [previousAcceptedDetail]
+      : [],
   ];
 
   const {
     detailValidation,
     instructionalFinding,
     progressionAuthorization,
+    capturedDetail,
   } =
     await applyEssentialDetailCapture(
       s,
@@ -40253,32 +40258,30 @@ if (
   progressionAuthorization
     ?.authorized !== true
 ) {
-  const instructionalContract =
-    s?.instructionalContractSelection
-      ?.selectedContract ||
-    null;
+  // Preserve the current Strengthen instructional
+  // location and any active governed support state.
 
   s.pending = {
+    ...(
+      s?.pending &&
+      typeof s.pending === "object"
+        ? s.pending
+        : {}
+    ),
+
     type:
-      "collectAnotherDetail",
+      "strengthenCurrentEssentialDetail",
 
     index:
-      i,
+      0,
 
     detailIndex:
-      arr.length,
+      0,
 
     captureMode:
-      "required",
+      "strengthen",
 
     instructionalFinding,
-
-    instructionalContract:
-      instructionalContract
-        ? structuredClone(
-            instructionalContract
-          )
-        : null,
   };
 
   return attachGovernedSupportToPending(
@@ -40299,9 +40302,17 @@ if (
   );
 }
      
- s.pending = {
-  type:
-    "strengthenComponentComplete",
+  // Preserve the governed Essential Detail evidence
+  // after validation and progression authorization.
+  s.strengthenContext.currentEssentialDetail =
+    capturedDetail;
+
+  s.frame.details[0][0] =
+    capturedDetail;
+
+  s.pending = {
+    type:
+      "strengthenComponentComplete",
 
   component:
     "details",
