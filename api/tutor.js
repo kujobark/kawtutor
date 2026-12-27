@@ -34902,6 +34902,13 @@ return attachGovernedSupportToPending(
 s.frame.isAbout =
   cleanFrameText(normalizedIsAbout);
 
+// Synchronize governed Is About evidence
+// after validation and progression authorization.
+if (isStrengthen) {
+  s.strengthenContext.isAbout =
+    s.frame.isAbout;
+}
+
 s.pending =
   isStrengthen
     ? {
@@ -39877,19 +39884,20 @@ if (
       return s;
     }
 
-    s.strengthenContext
-      .keyTopic =
-      currentKeyTopic;
+    const targetComponent =
+      s.pending?.targetComponent ||
+      s.strengthenContext
+        ?.targetComponent ||
+      "";
 
-    s.strengthenContext
-      .isAbout =
-      currentIsAbout;
-
-     const targetComponent =
-  s.pending?.targetComponent ||
-  s.strengthenContext
-    ?.targetComponent ||
-  "";
+    // Preserve Is About as supporting context
+    // when another component is being strengthened.
+    // When Is About is the target, governed capture
+    // owns acceptance of the student's evidence.
+    if (targetComponent !== "isAbout") {
+      s.strengthenContext.isAbout =
+        currentIsAbout;
+    }
       
         if (
       targetComponent ===
