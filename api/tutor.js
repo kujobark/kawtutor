@@ -39884,6 +39884,10 @@ if (
       return s;
     }
 
+    s.strengthenContext
+      .keyTopic =
+      currentKeyTopic;
+
     const targetComponent =
       s.pending?.targetComponent ||
       s.strengthenContext
