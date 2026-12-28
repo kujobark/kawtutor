@@ -455,6 +455,39 @@ const OBSERVATION_CATEGORIES = new Set([
   "repeatedAttempt",
 ]);
 
+// Directly expressed student goals and requests are evidence,
+// not a decision to start refinement or change progression.
+const INSTRUCTIONAL_EXPRESSION_KINDS = [
+  "expressedRefinementGoal",
+  "explicitRefinementRequest",
+  "componentClarificationRequest",
+  "processClarificationRequest",
+  "evaluationRequest",
+  "unspecifiedAssistanceRequest",
+];
+
+function sanitizeInstructionalExpressions(raw, studentInteraction) {
+  const text = cleanText(studentInteraction).toLowerCase();
+  if (!Array.isArray(raw)) return [];
+
+  const seen = new Set();
+
+  return raw.flatMap(expression => {
+    const kind = cleanText(expression?.kind);
+    const evidenceText = cleanText(expression?.evidenceText);
+    const key = kind + ":" + evidenceText.toLowerCase();
+
+    if (!INSTRUCTIONAL_EXPRESSION_KINDS.includes(kind) ||
+        !evidenceText ||
+        !text.includes(evidenceText.toLowerCase()) ||
+        seen.has(key)) return [];
+
+    seen.add(key);
+
+    return [{ kind, evidenceText }];
+  });
+}
+
 function buildEmptyObservationReport(
   studentInteraction = "",
   source = "notObserved"
@@ -506,7 +539,8 @@ function getRecentStudentResponses(
 
 function sanitizeObservationReport(
   rawReport,
-  studentInteraction
+  studentInteraction,
+  includeInstructionalExpressions = false
 ) {
   const text =
     cleanText(studentInteraction);
@@ -644,6 +678,12 @@ function sanitizeObservationReport(
     observations,
 
     componentContribution,
+
+    ...(includeInstructionalExpressions
+      ? { instructionalExpressions: sanitizeInstructionalExpressions(
+          rawReport?.instructionalExpressions, text
+        ) }
+      : {}),
 
     ambiguityPresent:
       rawReport?.ambiguityPresent ===
