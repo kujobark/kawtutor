@@ -8770,6 +8770,121 @@ function refreshInstructionalSituationWithComponentFinding({
 //
 // ------------------------------------------------------
 
+// ------------------------------------------------------
+// ACCEPTED WORK CONTINUATION
+// Determines a next instructional preference only after the existing
+// Ready-to-Progress contract authorizes acceptance. It does not itself
+// save student work, move pending state, or activate another contract.
+// ------------------------------------------------------
+function buildAcceptedWorkContinuation(state, authorization) {
+  const location = resolveActiveInstructionalLocation(state);
+  const report = state?.observationReport;
+  const component = authorization?.frameComponent;
+  const originalInteraction = cleanText(
+    state?.instructionalAssessment?.interactionInstructionalFinding
+      ?.evidence?.currentResponse || ""
+  );
+
+  if (!Array.isArray(report?.instructionalExpressions) ||
+      !location.inScope ||
+      location.frameComponent !== component ||
+      !["capture", "checkpointOrCapture"].includes(location.activity) ||
+      !originalInteraction ||
+      cleanText(report.studentInteraction) !== originalInteraction) {
+    return null;
+  }
+
+  const expressions = sanitizeInstructionalExpressions(
+    report.instructionalExpressions, originalInteraction
+  );
+
+  if (!expressions.length) return null;
+
+  const finding = state?.componentInstructionalFinding;
+  const currentContributionEstablished =
+    report?.componentContribution?.observed === true &&
+    Boolean(cleanText(report.componentContribution.evidenceText)) &&
+    originalInteraction.toLowerCase().includes(
+      cleanText(report.componentContribution.evidenceText).toLowerCase()
+    );
+
+  const accepted =
+    authorization.authorized === true &&
+    finding?.frameComponent === component &&
+    finding?.componentCriteriaStatus === "satisfied" &&
+    finding?.relationshipStatus === "established" &&
+    currentContributionEstablished;
+
+  const kinds = new Set(expressions.map(expression => expression.kind));
+  let disposition = "deferToGovernedValidation";
+
+  if (accepted) {
+    const clarificationRequested =
+      kinds.has("componentClarificationRequest") ||
+      kinds.has("processClarificationRequest");
+    const refinementRequested = kinds.has("explicitRefinementRequest");
+    const goalExpressed = kinds.has("expressedRefinementGoal");
+    const evaluationRequested = kinds.has("evaluationRequest");
+    const assistanceRequested = kinds.has("unspecifiedAssistanceRequest");
+
+    if (clarificationRequested) {
+      disposition = "respondToClarificationBeforeContinuation";
+    } else if (refinementRequested) {
+      disposition = "initiateRequestedRefinement";
+    } else if (assistanceRequested) {
+      disposition = "clarifyRequestedAssistance";
+    } else if (goalExpressed) {
+      disposition = "offerPurposefulRefinement";
+    } else if (evaluationRequested) {
+      disposition = "acknowledgeCriteriaSatisfied";
+    } else {
+      disposition = "ordinaryContinuation";
+    }
+  }
+
+  // Locate the actual accepted contribution before progression advances.
+  const evidence = finding?.evidence || {};
+  const mainIdeaIndex = component === "mainIdeas"
+    ? Number.isInteger(evidence.revisionIndex)
+      ? evidence.revisionIndex
+      : location.mainIdeaIndex
+    : null;
+
+  const detailMainIdeaIndex = component === "details"
+    ? evidence.currentMainIdeaIndex ?? location.detailMainIdeaIndex
+    : null;
+
+  const detailIndex = component === "details"
+    ? evidence.currentDetailIndex ?? location.detailIndex
+    : null;
+
+  const exactTargetEstablished = component === "soWhat" ||
+    (component === "mainIdeas" && Number.isInteger(mainIdeaIndex) && mainIdeaIndex >= 0) ||
+    (component === "details" && Number.isInteger(detailMainIdeaIndex) &&
+      detailMainIdeaIndex >= 0 && Number.isInteger(detailIndex) && detailIndex >= 0);
+
+  if (accepted && !exactTargetEstablished) {
+    disposition = "clarifyRefinementTarget";
+  }
+
+  return {
+    artifactType: "acceptedWorkContinuation",
+    frameComponent: component,
+    disposition,
+    acceptanceAuthorized: accepted,
+    exactTargetEstablished,
+    target: { mainIdeaIndex, detailMainIdeaIndex, detailIndex },
+    expressions,
+    governance: {
+      changesComponentValidation: false,
+      changesProgressionAuthorization: false,
+      controlsPendingState: false,
+      activatesContract: false,
+      requiresStudentConsentForUnrequestedRefinement: true,
+    },
+  };
+}
+
 function buildProgressionAuthorization(
   state,
   {
@@ -8833,7 +8948,14 @@ function buildProgressionAuthorization(
     contractMatches &&
     continuationAuthorized;
 
+  const acceptedWorkContinuation = buildAcceptedWorkContinuation(state, {
+    authorized,
+    frameComponent,
+  });
+
   return {
+    ...(acceptedWorkContinuation ? { acceptedWorkContinuation } : {}),
+
     artifactType:
       "progressionAuthorization",
 
