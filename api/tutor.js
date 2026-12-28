@@ -40241,6 +40241,16 @@ s.instructionalSituation =
   structuredClone(
     instructionalSituation
   );
+
+// PURPOSEFUL REFINEMENT — RUNTIME ENTRY
+// Existing navigation retains priority.
+// Resolve the active refinement interaction before ordinary capture.
+if (resolvePurposefulRefinementTurn(s, msg)) {
+  return s;
+}
+
+const priorPurposefulRefinement =
+  getActivePurposefulRefinement(s);
   
 // --------------------------------------------------
 // ASSIGNMENT UNDERSTANDING RUNTIME GATE
