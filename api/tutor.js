@@ -7387,6 +7387,14 @@ function buildInstructionalAssessment(
       observationReport
         ?.ambiguityPresent === true,
 
+    ...(Array.isArray(observationReport?.instructionalExpressions)
+      ? {
+          instructionalExpressions: structuredClone(
+            observationReport.instructionalExpressions
+          )
+        }
+      : {}),
+    
     observationCount:
       observations.length,
 
@@ -35321,8 +35329,10 @@ const observedContributionText =
 
 const text =
   correctObviousStudentSpelling(
-    interactionObservationPresent &&
-    observedContributionText
+    (interactionObservationPresent ||
+      (Array.isArray(observationReport?.instructionalExpressions) &&
+       observationReport.instructionalExpressions.length > 0)) &&
+        observedContributionText
       ? observedContributionText
       : rawMainIdea
   );
@@ -41196,8 +41206,10 @@ if (s.pending?.type === "confirmDetails") {
 
   const text =
     correctObviousStudentSpelling(
-      interactionObservationPresent &&
-      observedContributionText
+      (interactionObservationPresent ||
+        (Array.isArray(observationReport?.instructionalExpressions) &&
+         observationReport.instructionalExpressions.length > 0)) &&
+        observedContributionText
         ? observedContributionText
         : rawDetail
   );
@@ -41403,7 +41415,9 @@ if (
 
   const text =
     correctObviousStudentSpelling(
-      interactionObservationPresent &&
+      (interactionObservationPresent ||
+        (Array.isArray(observationReport?.instructionalExpressions) &&
+         observationReport.instructionalExpressions.length > 0)) &&
       observedContributionText
         ? observedContributionText
         : rawSoWhat
