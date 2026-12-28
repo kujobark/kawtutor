@@ -7764,8 +7764,38 @@ function buildInteractionInstructionalFinding(
         ?.rawStage || ""
     );
 
+    const activeLocation =
+    safeEvidenceState?.instructionalLocation
+      ?.activeInstructionalLocation;
+
+  const scopedInstructionalLocation =
+    activeLocation?.inScope === true &&
+    ["mainIdeas", "details", "soWhat"].includes(
+      activeLocation.frameComponent
+    ) &&
+    ["capture", "checkpoint", "checkpointOrCapture"].includes(
+      activeLocation.activity
+    );
+
   const frameComponent =
-    getBaseStage(rawStage);
+    scopedInstructionalLocation
+      ? activeLocation.frameComponent
+      : getBaseStage(rawStage);
+
+  const clarificationExpressionObserved =
+    scopedInstructionalLocation &&
+    cleanText(
+      safeEvidenceState?.observationReport?.studentInteraction
+    ) === currentResponse &&
+    sanitizeInstructionalExpressions(
+      interactionAssessment?.instructionalExpressions,
+      currentResponse
+    ).some(expression =>
+      [
+        "componentClarificationRequest",
+        "processClarificationRequest",
+      ].includes(expression.kind)
+    );
 
   const observations =
     Array.isArray(
@@ -7849,7 +7879,8 @@ function buildInteractionInstructionalFinding(
       "answerSeekingObserved";
   } else if (
     observableConditions
-      .clarificationRequested === true
+      .clarificationRequested === true ||
+    clarificationExpressionObserved
   ) {
     interactionSituation =
       "clarificationRequested";
@@ -7877,7 +7908,8 @@ function buildInteractionInstructionalFinding(
       "offTaskShift",
     ]);
 
-    const interactionOnlyObservationPresent =
+   const interactionOnlyObservationPresent =
+    clarificationExpressionObserved ||
     observations.some(
       (observation) =>
         interactionOnlyCategories.has(
