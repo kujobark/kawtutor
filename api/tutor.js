@@ -34035,6 +34035,183 @@ function getBaseStage(stage) {
   return stage;
 }
 
+// ------------------------------------------------------
+// ACTIVE INSTRUCTIONAL LOCATION
+//
+// Read-only interpretation of the runtime's current task.
+// Structural progression remains owned by getStage().
+// ------------------------------------------------------
+function resolveActiveInstructionalLocation(state) {
+  const pending = state?.pending || {};
+  const pendingType = cleanText(pending.type || "");
+  const interactionMode = state?.interactionMode || "build";
+  const rawStage = getStage(state);
+  const structuralComponent = getBaseStage(rawStage);
+  const ideas = getIdeaList(state);
+
+  const scopedComponents = new Set([
+    "mainIdeas", "details", "soWhat",
+  ]);
+
+  const indexOrNull = value =>
+    Number.isInteger(value) && value >= 0 ? value : null;
+
+  const detailCount = index => {
+    const bucket = state?.frame?.details?.[index];
+    return index === null ? null
+      : Array.isArray(bucket) ? bucket.length : 0;
+  };
+
+  const base = {
+    interactionMode,
+    rawStage,
+    structuralComponent,
+    pendingType: pendingType || null,
+    frameComponent: structuralComponent,
+    targetComponent: null,
+    activity: "outsideScope",
+    captureMode: null,
+    mainIdeaIndex: null,
+    detailMainIdeaIndex: null,
+    detailIndex: null,
+    inScope: false,
+  };
+
+  const location = (component, activity, extra = {}) => {
+    const targetComponent = extra.targetComponent ?? component;
+    return {
+      ...base,
+      frameComponent: component,
+      targetComponent,
+      activity,
+      inScope: scopedComponents.has(targetComponent),
+      ...extra,
+    };
+  };
+
+  switch (pendingType) {
+    // Strengthen: distinguish context collection from capture.
+    case "strengthenComponentSelection":
+      return location(null, "selection");
+
+    case "strengthenCurrentTopicContext": {
+      const target = pending.targetComponent ||
+        state?.strengthenContext?.targetComponent;
+      return scopedComponents.has(target)
+        ? location(null, "contextCollection", { targetComponent: target })
+        : base;
+    }
+
+    case "strengthenSupportingMainIdea":
+      return location("mainIdeas", "contextCollection", {
+        targetComponent: "details",
+      });
+
+    case "strengthenSoWhatMainIdeas":
+      return location("mainIdeas", "contextCollection", {
+        targetComponent: "soWhat",
+      });
+
+    case "strengthenCurrentMainIdea":
+      return location("mainIdeas", "capture", {
+        captureMode: "strengthen", mainIdeaIndex: 0,
+      });
+
+    case "strengthenCurrentEssentialDetail":
+      return location("details", "capture", {
+        captureMode: "strengthen", detailMainIdeaIndex: 0, detailIndex: 0,
+      });
+
+    case "strengthenCurrentSoWhat":
+      return location("soWhat", "capture", { captureMode: "strengthen" });
+
+    case "strengthenComponentComplete": {
+      const component = pending.component;
+      if (!scopedComponents.has(component)) return base;
+      return location(component, "checkpoint", {
+        captureMode: "strengthen",
+        mainIdeaIndex: component === "mainIdeas" ? 0 : null,
+        detailMainIdeaIndex: component === "details" ? 0 : null,
+        detailIndex: component === "details" ? 0 : null,
+      });
+    }
+
+    // Build: explicit pending pathways outrank structural completeness.
+    case "collectAnotherMainIdea":
+      return location("mainIdeas", "capture", {
+        captureMode: "optional", mainIdeaIndex: ideas.length,
+      });
+
+    case "reviseMainIdeaAt":
+      return location("mainIdeas", "capture", {
+        captureMode: "revision", mainIdeaIndex: indexOrNull(pending.index),
+      });
+
+    case "offerAnotherMainIdea":
+    case "confirmMainIdeas":
+    case "chooseMainIdeaToRevise":
+      return location("mainIdeas", "checkpoint");
+
+    case "collectAnotherDetail":
+    case "offerAnotherDetail": {
+      const index = indexOrNull(pending.index);
+      const next = detailCount(index);
+      return location("details",
+        pendingType === "offerAnotherDetail" ? "checkpointOrCapture" : "capture", {
+          captureMode: next === null ? null : next < 2 ? "required" : "optional",
+          detailMainIdeaIndex: index, detailIndex: next,
+        });
+    }
+
+    case "reviseDetailAt":
+      return location("details", "capture", {
+        captureMode: "revision",
+        detailMainIdeaIndex: indexOrNull(pending.index),
+        detailIndex: indexOrNull(pending.detailIndex),
+      });
+
+    case "confirmDetails":
+    case "chooseDetailToRevise":
+      return location("details", "checkpoint", {
+        detailMainIdeaIndex: indexOrNull(pending.index),
+      });
+
+    case "continueSoWhat":
+      return location("soWhat", "capture", { captureMode: "initial" });
+
+    case "confirmSoWhat":
+      return location("soWhat",
+        pending.awaitingRevision ? "capture" : "checkpointOrCapture", {
+          captureMode: "revision",
+        });
+  }
+
+  // Ordinary linear Build capture, only when no pending task owns the turn.
+  if (!pendingType && interactionMode === "build") {
+    if (structuralComponent === "mainIdeas") {
+      return location("mainIdeas", "capture", {
+        captureMode: "required", mainIdeaIndex: ideas.length,
+      });
+    }
+
+    if (structuralComponent === "details") {
+      const index = indexOrNull(Number(rawStage.slice("details:".length)));
+      return location("details", "capture", {
+        captureMode: "required", detailMainIdeaIndex: index,
+        detailIndex: detailCount(index),
+      });
+    }
+
+    if (structuralComponent === "soWhat") {
+      return location("soWhat", "capture", { captureMode: "initial" });
+    }
+  }
+
+  // Assignment, Key Topic, Is About, export, overlays, and unrecognized
+  // pending tasks remain outside this refinement scope.
+  return base;
+}
+
 function getIdeaList(state) {
   return Array.isArray(state?.frame?.parentItems)
     ? state.frame.parentItems
