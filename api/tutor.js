@@ -9036,6 +9036,124 @@ function finalizeAcceptedWorkContinuation(state, priorRefinement = null) {
   return state;
 }
 
+// Resolves the local continuation question. No Frame mutation occurs here.
+function resolvePurposefulRefinementTurn(state, message) {
+  const refinement = getActivePurposefulRefinement(state);
+  if (!refinement) return false;
+
+  const text = cleanText(message).toLowerCase();
+  const report = state.observationReport;
+  const expressions = sanitizeInstructionalExpressions(
+    report?.instructionalExpressions, message
+  );
+  const kinds = new Set(expressions.map(e => e.kind));
+  const hasContribution = report?.componentContribution?.observed === true;
+
+  const decline = kinds.has("declinesRefinementInvitation") ||
+    isNegative(text) || (refinement.phase === "offer" && text === "1");
+
+  const accept = kinds.has("acceptsRefinementInvitation") ||
+    kinds.has("explicitRefinementRequest") ||
+    (refinement.phase === "offer" &&
+      (text === "2" || (text !== "1" && isAffirmative(text))));
+
+  if (decline && !accept) {
+    restorePurposefulRefinementContinuation(state, refinement);
+    return true;
+  }
+
+  if (refinement.phase === "offer") {
+    if (accept && !decline) {
+      beginPurposefulRefinementRevision(state, refinement);
+
+      // Substantive content with explicit consent may undergo validation.
+      return !hasContribution;
+    }
+
+    // Clarify once; do not capture thinking aloud or repeat indefinitely.
+    if (refinement.clarificationCount >= 1) {
+      restorePurposefulRefinementContinuation(state, refinement);
+    } else {
+      state.pending.purposefulRefinement = {
+        ...refinement,
+        clarificationCount: 1,
+      };
+    }
+
+    return true;
+  }
+
+  // A goal or request without a new contribution is not a revision.
+  if (!hasContribution && (
+      kinds.has("expressedRefinementGoal") ||
+      kinds.has("explicitRefinementRequest") ||
+      kinds.has("unspecifiedAssistanceRequest") ||
+      kinds.has("acceptsRefinementInvitation"))) {
+
+    if (refinement.clarificationCount >= 1) {
+      restorePurposefulRefinementContinuation(state, refinement);
+    } else {
+      const goal = expressions.find(e =>
+        ["expressedRefinementGoal", "explicitRefinementRequest"].includes(e.kind)
+      );
+
+      state.pending.purposefulRefinement = {
+        ...refinement,
+        goalText: goal?.evidenceText || refinement.goalText,
+        clarificationCount: 1,
+      };
+    }
+
+    return true;
+  }
+
+  // A proposed revision follows the normal governed validator.
+  return false;
+}
+
+function getPurposefulRefinementQuestion(state) {
+  const refinement = getActivePurposefulRefinement(state);
+  if (!refinement) return null;
+
+  const labels = {
+    mainIdeas: "Main Idea",
+    details: "Essential Detail",
+    soWhat: "So What",
+  };
+
+  const label = labels[refinement.component];
+
+  // Display punctuation only. Stored thinking and evidence remain intact.
+  // Keep the existing single-question formatter focused on the final prompt.
+  const display = value => cleanText(value).replace(/\?/g, "");
+  const accepted = display(refinement.acceptedWork);
+  const goal = display(refinement.goalText);
+
+  if (refinement.phase === "offer") {
+    if (refinement.clarificationCount > 0) {
+      return "Your " + label + " is already accepted. You can keep it or work on your goal a little more.\n\n" +
+        "Would you like help strengthening it?";
+    }
+
+    return "Your " + label + " already meets the criteria.\n\n" +
+      accepted + "\n\nYour goal: “" + goal + "”\n\n" +
+      "1) Keep it as written.\n2) Work on making it stronger.\n\n" +
+      "You can choose either option or tell me in your own words.\n\nWhich would you prefer?";
+  }
+
+  const context = refinement.component === "details"
+    ? "\n\nMain Idea: " + display(state.frame.parentItems[refinement.target.detailMainIdeaIndex])
+    : refinement.component === "mainIdeas"
+      ? "\n\nKey Topic: " + display(state.frame.keyTopic)
+      : "\n\nMain Ideas:\n" + getIdeaList(state).filter(Boolean)
+          .map(idea => "- " + display(idea)).join("\n");
+
+  return "Let's keep what works in your " + label + ".\n\n" +
+    accepted + context + "\n\nYour goal or request: “" + goal + "”\n\n" +
+    "Use your own complete " + label + " in your response.\n\n" +
+    "What could you add or clarify to make your thinking match that goal?";
+}
+
 function buildProgressionAuthorization(
   state,
   {
@@ -35954,6 +36072,9 @@ return s;
   function computeNextQuestion(state) {
   const s = state;
   ensureBuckets(s); //
+  
+  const purposefulRefinementQuestion = getPurposefulRefinementQuestion(s);
+  if (purposefulRefinementQuestion) return purposefulRefinementQuestion;
 
   const paContext =
   getParentAnchorContext(s);
