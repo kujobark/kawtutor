@@ -1986,6 +1986,65 @@ const INSTRUCTIONAL_PLAYBOOK = {
       },
     },
 
+        clarificationNeeded: {
+      contractId:
+        "MI-CN-001",
+
+      frameComponent:
+        "mainIdeas",
+
+      instructionalSituation:
+        "clarificationNeeded",
+
+      instructionalGoal:
+        "clarifyMainIdeaThinking",
+
+      teachingMove:
+        "clarifyConnection",
+
+      thinkingMove:
+        "Address the student's clarification request by explaining the relevant purpose or criteria of a Main Idea. Help the student understand how a Main Idea organizes an important aspect of the Key Topic and provides a foundation for related Essential Details. Do not supply an organizing idea, identify content for the student, or generate a Main Idea statement. Return the student to their own thinking with one intentional question.",
+
+      communicationPattern:
+        "acknowledgeThenQuestion",
+
+      aiContextualizes:
+        true,
+
+      validation: {
+        type:
+          "mainIdeas",
+
+        description:
+          "Evaluate the student's subsequent component contribution through the existing governed Main Idea validation pathway.",
+      },
+
+      resumeBehavior: {
+        type:
+          "returnToExactInstructionalLocation",
+
+        description:
+          "Preserve the current Main Idea instructional location and capture mode while addressing the student's clarification request.",
+      },
+
+      studentWorkProtection: {
+        preserveExistingWork:
+          true,
+
+        preserveCaptureMode:
+          true,
+
+        neverGenerateStudentWork:
+          true,
+
+        neverRewriteStudentWork:
+          true,
+
+        neverInferMeaning:
+          true,
+      },
+    },
+
     readyToProgress: {
       contractId:
         "MI-RTP-001",
@@ -2412,6 +2471,65 @@ const INSTRUCTIONAL_PLAYBOOK = {
       },
     },
 
+        clarificationNeeded: {
+      contractId:
+        "ED-CN-001",
+
+      frameComponent:
+        "details",
+
+      instructionalSituation:
+        "clarificationNeeded",
+
+      instructionalGoal:
+        "clarifyEssentialDetailThinking",
+
+      teachingMove:
+        "clarifyConnection",
+
+      thinkingMove:
+        "Address the student's clarification request by explaining the relevant purpose or criteria of an Essential Detail. Help the student understand how an Essential Detail supports, explains, or develops its associated Main Idea. Do not supply supporting information, examples from the student's content, or an Essential Detail statement. Return the student to their own thinking with one intentional question.",
+
+      communicationPattern:
+        "acknowledgeThenQuestion",
+
+      aiContextualizes:
+        true,
+
+      validation: {
+        type:
+          "details",
+
+        description:
+          "Evaluate the student's subsequent component contribution through the existing governed Essential Detail validation pathway.",
+      },
+
+      resumeBehavior: {
+        type:
+          "returnToExactInstructionalLocation",
+
+        description:
+          "Preserve the current Essential Detail instructional location and capture mode while addressing the student's clarification request.",
+      },
+
+      studentWorkProtection: {
+        preserveExistingWork:
+          true,
+
+        preserveCaptureMode:
+          true,
+
+        neverGenerateStudentWork:
+          true,
+
+        neverRewriteStudentWork:
+          true,
+
+        neverInferMeaning:
+          true,
+      },
+    },
+      
     readyToProgress: {
       contractId:
         "ED-RTP-001",
@@ -2838,6 +2956,65 @@ const INSTRUCTIONAL_PLAYBOOK = {
       },
     },
 
+        clarificationNeeded: {
+      contractId:
+        "SW-CN-001",
+
+      frameComponent:
+        "soWhat",
+
+      instructionalSituation:
+        "clarificationNeeded",
+
+      instructionalGoal:
+        "clarifySoWhatThinking",
+
+      teachingMove:
+        "clarifyConnection",
+
+      thinkingMove:
+        "Address the student's clarification request by explaining the relevant purpose or criteria of the So What. Help the student understand how a So What communicates the significance or broader meaning of their Frame. Do not supply the significance, conclusion, or So What statement. Return the student to their own thinking with one intentional question.",
+
+      communicationPattern:
+        "acknowledgeThenQuestion",
+
+      aiContextualizes:
+        true,
+
+      validation: {
+        type:
+          "soWhat",
+
+        description:
+          "Evaluate the student's subsequent component contribution through the existing governed So What validation pathway.",
+      },
+
+      resumeBehavior: {
+        type:
+          "returnToExactInstructionalLocation",
+
+        description:
+          "Preserve the current So What instructional location and capture mode while addressing the student's clarification request.",
+      },
+
+      studentWorkProtection: {
+        preserveExistingWork:
+          true,
+
+        preserveCaptureMode:
+          true,
+
+        neverGenerateStudentWork:
+          true,
+
+        neverRewriteStudentWork:
+          true,
+
+        neverInferMeaning:
+          true,
+      },
+    },
+      
     readyToProgress: {
       contractId:
         "SW-RTP-001",
@@ -8286,8 +8463,13 @@ function buildInstructionalSituation({
   // evidence after governed support has already occurred.
   // --------------------------------------------------
 
-  else if (
-    persistentNoEvidenceAfterSupport
+    else if (
+    persistentNoEvidenceAfterSupport &&
+    !(
+      ["mainIdeas", "details", "soWhat"].includes(frameComponent) &&
+      interactionSituation === "clarificationRequested" &&
+      responseFunctionsOnlyAsInteraction
+    )
   ) {
     instructionalSituation =
       INSTRUCTIONAL_SITUATIONS
