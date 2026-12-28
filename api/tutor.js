@@ -466,7 +466,22 @@ const INSTRUCTIONAL_EXPRESSION_KINDS = [
   "unspecifiedAssistanceRequest",
 ];
 
-function sanitizeInstructionalExpressions(raw, studentInteraction) {
+const REFINEMENT_RESPONSE_EXPRESSION_KINDS = [
+  "acceptsRefinementInvitation",
+  "declinesRefinementInvitation",
+];
+
+function getInstructionalExpressionKinds(includeRefinementResponses = false) {
+  return includeRefinementResponses
+    ? [...INSTRUCTIONAL_EXPRESSION_KINDS, ...REFINEMENT_RESPONSE_EXPRESSION_KINDS]
+    : INSTRUCTIONAL_EXPRESSION_KINDS;
+}
+
+function sanitizeInstructionalExpressions(
+  raw,
+  studentInteraction,
+  includeRefinementResponses = false
+) {
   const text = cleanText(studentInteraction).toLowerCase();
   if (!Array.isArray(raw)) return [];
 
@@ -477,7 +492,7 @@ function sanitizeInstructionalExpressions(raw, studentInteraction) {
     const evidenceText = cleanText(expression?.evidenceText);
     const key = kind + ":" + evidenceText.toLowerCase();
 
-    if (!INSTRUCTIONAL_EXPRESSION_KINDS.includes(kind) ||
+    if (!getInstructionalExpressionKinds(includeRefinementResponses).includes(kind) ||
         !evidenceText ||
         !text.includes(evidenceText.toLowerCase()) ||
         seen.has(key)) return [];
@@ -540,8 +555,10 @@ function getRecentStudentResponses(
 function sanitizeObservationReport(
   rawReport,
   studentInteraction,
-  includeInstructionalExpressions = false
+  includeInstructionalExpressions = false,
+  includeRefinementResponses = false
 ) {
+  
   const text =
     cleanText(studentInteraction);
 
@@ -681,7 +698,7 @@ function sanitizeObservationReport(
 
     ...(includeInstructionalExpressions
       ? { instructionalExpressions: sanitizeInstructionalExpressions(
-          rawReport?.instructionalExpressions, text
+          rawReport?.instructionalExpressions, text, includeRefinementResponses
         ) }
       : {}),
 
@@ -721,6 +738,8 @@ async function buildObservationReport(
         : activeInstructionalLocation.structuralComponent || ""
     );
 
+  const activeRefinement = getActivePurposefulRefinement(state);
+  
   const observationLocationContext =
     activeInstructionalLocation.inScope
       ? "\n\nActive instructional location (read-only):\n" +
@@ -734,7 +753,10 @@ async function buildObservationReport(
         }, null, 2) +
         "\nIndexes are zero-based runtime references." +
         "\nDistinguish supporting-context collection from active component capture." +
-        "\nA checkpoint does not by itself establish that the student is submitting a revision."
+        "\nA checkpoint does not by itself establish that the student is submitting a revision." +
+        (activeRefinement
+          ? "\nActive purposeful refinement phase: " + activeRefinement.phase
+          : "")
       : "";
 
   const activeComponentKnowledge =
@@ -745,6 +767,15 @@ async function buildObservationReport(
   const includeInstructionalExpressions =
     activeInstructionalLocation.inScope &&
     ["mainIdeas", "details", "soWhat"].includes(activeFrameComponent);
+
+   const refinementResponseInstructions = activeRefinement
+    ? `
+
+When purposeful refinement is active, report these additional kinds only when directly supported by the student's current words:
+- acceptsRefinementInvitation: the student clearly agrees to work on the accepted component further.
+- declinesRefinementInvitation: the student clearly prefers to keep the accepted work or stop this refinement.
+At an invitation, option 1 means keep it as written, and option 2 means work on making it stronger. Natural language is equally valid. Do not infer agreement or refusal from uncertainty, subject-matter content, or silence. Never label thinking aloud as consent by itself.`
+    : "";
 
   const instructionalExpressionInstructions = includeInstructionalExpressions
     ? `
@@ -758,7 +789,7 @@ Additional evidence: report the following directly expressed goals and requests 
 - evaluationRequest: the student asks whether their own work meets a criterion or is sufficient.
 - unspecifiedAssistanceRequest: the student asks for help but does not specify the kind of help.
 
-A goal does not by itself establish a request. A question about a definition, directions, or adequacy is not by itself a refinement request. Do not infer what assistance a student wants. Report multiple distinct expressions if present, with exact student excerpts. A student can contribute subject-matter content and express a goal or request in the same turn. Use [] if no expression is directly supported. These labels supplement, and do not replace, observations and componentContribution.`
+A goal does not by itself establish a request. A question about a definition, directions, or adequacy is not by itself a refinement request. Do not infer what assistance a student wants. Report multiple distinct expressions if present, with exact student excerpts. A student can contribute subject-matter content and express a goal or request in the same turn. Use [] if no expression is directly supported. These labels supplement, and do not replace, observations and componentContribution.${refinementResponseInstructions}`
     : "";
   
   const system = `You are the governed AI Observation Layer for Kaw Companion.
@@ -952,7 +983,7 @@ Report only directly observable evidence from the current student interaction.`;
                       properties: {
                         kind: {
                           type: "string",
-                          enum: INSTRUCTIONAL_EXPRESSION_KINDS,
+                          enum: getInstructionalExpressionKinds(Boolean(activeRefinement)),
                         },
                         evidenceText: {
                           type: "string",
@@ -1009,7 +1040,8 @@ Report only directly observable evidence from the current student interaction.`;
     return sanitizeObservationReport(
       parsed,
       text,
-      includeInstructionalExpressions
+      includeInstructionalExpressions,
+      Boolean(activeRefinement)
     );
     
   } catch (error) {
@@ -9044,18 +9076,24 @@ function resolvePurposefulRefinementTurn(state, message) {
   const text = cleanText(message).toLowerCase();
   const report = state.observationReport;
   const expressions = sanitizeInstructionalExpressions(
-    report?.instructionalExpressions, message
+    report?.instructionalExpressions, message, true
   );
+
   const kinds = new Set(expressions.map(e => e.kind));
   const hasContribution = report?.componentContribution?.observed === true;
 
-  const decline = kinds.has("declinesRefinementInvitation") ||
-    isNegative(text) || (refinement.phase === "offer" && text === "1");
+  const explicitMenuChoice = refinement.phase === "offer" &&
+    ["1", "2"].includes(text);
 
-  const accept = kinds.has("acceptsRefinementInvitation") ||
-    kinds.has("explicitRefinementRequest") ||
-    (refinement.phase === "offer" &&
-      (text === "2" || (text !== "1" && isAffirmative(text))));
+  const decline = explicitMenuChoice
+    ? text === "1"
+    : kinds.has("declinesRefinementInvitation") || isNegative(text);
+
+  const accept = explicitMenuChoice
+    ? text === "2"
+    : kinds.has("acceptsRefinementInvitation") ||
+      kinds.has("explicitRefinementRequest") ||
+      (refinement.phase === "offer" && isAffirmative(text));
 
   if (decline && !accept) {
     restorePurposefulRefinementContinuation(state, refinement);
@@ -34611,6 +34649,14 @@ function resolveActiveInstructionalLocation(state) {
       ...extra,
     };
   };
+
+  const activeRefinement = getActivePurposefulRefinement(state);
+  if (activeRefinement?.phase === "offer") {
+    return location(activeRefinement.component, "checkpoint", {
+      captureMode: null,
+      ...activeRefinement.target,
+    });
+  }
 
   switch (pendingType) {
     // Strengthen: distinguish context collection from capture.
