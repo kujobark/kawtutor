@@ -1908,8 +1908,8 @@ const INSTRUCTIONAL_PLAYBOOK = {
             "continueExistingRuntimeProgression",
 
         description:
-          "Preserve the accepted So What and continue through the existing confirmation and export progression pathway.",
-
+          "Preserve the accepted Main Idea and continue through the existing required, optional, or revision Main Idea progression pathway.",
+          
         purposefulRefinement: {
           offerOnExpressedGoal: true,
           initiateOnExplicitRequest: true,
@@ -2334,7 +2334,7 @@ const INSTRUCTIONAL_PLAYBOOK = {
             "continueExistingRuntimeProgression",
 
         description:
-          "Preserve the accepted So What and continue through the existing confirmation and export progression pathway.",
+          "Preserve the accepted Essential Detail and continue through the existing required, optional, or revision Essential Detail progression pathway.",
 
         purposefulRefinement: {
           offerOnExpressedGoal: true,
