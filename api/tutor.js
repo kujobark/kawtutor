@@ -1903,12 +1903,19 @@ const INSTRUCTIONAL_PLAYBOOK = {
           "The accepted response satisfies Main Idea criteria, establishes the required relationship to the accepted Frame, and can organize multiple Essential Details.",
       },
 
-      progressionBehavior: {
-        type:
-          "continueExistingRuntimeProgression",
+        progressionBehavior: {
+          type:
+            "continueExistingRuntimeProgression",
 
         description:
-          "Preserve the accepted Main Idea and continue through the existing required, optional, or revision Main Idea progression pathway.",
+          "Preserve the accepted So What and continue through the existing confirmation and export progression pathway.",
+
+        purposefulRefinement: {
+          offerOnExpressedGoal: true,
+          initiateOnExplicitRequest: true,
+          preserveAcceptedWork: true,
+          resumeExistingProgression: true,
+        },
       },
 
       studentWorkProtection: {
@@ -2322,12 +2329,19 @@ const INSTRUCTIONAL_PLAYBOOK = {
           "The accepted response satisfies Essential Detail criteria and establishes the required supporting relationship to the accepted Main Idea.",
       },
 
-      progressionBehavior: {
-        type:
-          "continueExistingRuntimeProgression",
+        progressionBehavior: {
+          type:
+            "continueExistingRuntimeProgression",
 
         description:
-          "Preserve the accepted Essential Detail and continue through the existing required, optional, or revision Essential Detail progression pathway.",
+          "Preserve the accepted So What and continue through the existing confirmation and export progression pathway.",
+
+        purposefulRefinement: {
+          offerOnExpressedGoal: true,
+          initiateOnExplicitRequest: true,
+          preserveAcceptedWork: true,
+          resumeExistingProgression: true,
+        },
       },
 
       studentWorkProtection: {
@@ -2741,12 +2755,19 @@ const INSTRUCTIONAL_PLAYBOOK = {
           "The accepted response communicates a meaningful culminating understanding that is anchored to, traceable to, and supported by the completed Frame.",
       },
 
-      progressionBehavior: {
-        type:
-          "continueExistingRuntimeProgression",
+        progressionBehavior: {
+          type:
+            "continueExistingRuntimeProgression",
 
         description:
           "Preserve the accepted So What and continue through the existing confirmation and export progression pathway.",
+
+        purposefulRefinement: {
+          offerOnExpressedGoal: true,
+          initiateOnExplicitRequest: true,
+          preserveAcceptedWork: true,
+          resumeExistingProgression: true,
+        },
       },
 
       studentWorkProtection: {
