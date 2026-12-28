@@ -37007,6 +37007,11 @@ function buildRedirectInterpretationEligibility(
       state?.pending?.type || ""
     );
 
+    if (getActivePurposefulRefinement(state)?.phase === "offer" &&
+      ["1", "2"].includes(text)) {
+    return { eligible: false, reason: "purposefulRefinementChoice" };
+  }
+  
   // Language confirmation is already owned by its
   // dedicated deterministic runtime pathway.
   if (
@@ -39821,6 +39826,33 @@ const sameExactLocation =
 // STATE UPDATE (SSOT)
 // ---------------------
 async function updateStateFromStudent(state, message) {
+  let captureBoundary = false;
+  let priorRefinement = null;
+  const result = await executeStudentRuntime(state, message, refinement => {
+    captureBoundary = true;
+    priorRefinement = refinement;
+  });
+  if (!captureBoundary) return result;
+  const authorization = result.progressionAuthorization;
+  if (authorization?.authorized === true) {
+    return finalizeAcceptedWorkContinuation(result, priorRefinement);
+  }
+  if (priorRefinement?.phase === "working" && result.pending?.type) {
+    const location = resolveActiveInstructionalLocation(result);
+    const target = priorRefinement.target;
+    const sameTarget = location.frameComponent === priorRefinement.component &&
+      (priorRefinement.component === "soWhat" ||
+        (priorRefinement.component === "mainIdeas" && location.mainIdeaIndex === target.mainIdeaIndex) ||
+        (priorRefinement.component === "details" && location.detailMainIdeaIndex === target.detailMainIdeaIndex && location.detailIndex === target.detailIndex));
+    if (sameTarget && location.captureMode &&
+        getPurposefulRefinementWork(result, priorRefinement.component, target) === priorRefinement.acceptedWork) {
+      result.pending.purposefulRefinement = structuredClone(priorRefinement);
+    }
+  }
+  return result;
+}
+
+async function executeStudentRuntime(state, message, onCaptureBoundary) {
   const msg = cleanText(message);
   const s = structuredClone(state);
 
@@ -40251,6 +40283,10 @@ if (resolvePurposefulRefinementTurn(s, msg)) {
 
 const priorPurposefulRefinement =
   getActivePurposefulRefinement(s);
+
+// Only authorization produced after this boundary belongs to this capture.
+delete s.progressionAuthorization;
+onCaptureBoundary(priorPurposefulRefinement);
   
 // --------------------------------------------------
 // ASSIGNMENT UNDERSTANDING RUNTIME GATE
@@ -41213,10 +41249,10 @@ displayIcon:
     return s;
   }
 
-  // Build Mode lane correction follow-up
+// Build Mode lane correction follow-up
 if (s.pending?.type === "reviseBuildLane") {
   s.pending = null;
-  return await updateStateFromStudent(s, msg);
+  return await executeStudentRuntime(s, msg, onCaptureBoundary);
 }
 
 if (
