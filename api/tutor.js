@@ -8885,6 +8885,157 @@ function buildAcceptedWorkContinuation(state, authorization) {
   };
 }
 
+// ------------------------------------------------------
+// PURPOSEFUL REFINEMENT — ACCEPTED WORK CONTINUATION
+// Subordinate to the Ready-to-Progress contract.
+// Existing validators own acceptance; existing pending
+// identities own revision. No new interaction mode.
+// ------------------------------------------------------
+function getPurposefulRefinementWork(state, component, target) {
+  if (component === "mainIdeas" && Number.isInteger(target?.mainIdeaIndex)) {
+    return cleanText(state?.frame?.parentItems?.[target.mainIdeaIndex]);
+  }
+  if (component === "details" &&
+      Number.isInteger(target?.detailMainIdeaIndex) &&
+      Number.isInteger(target?.detailIndex)) {
+    return cleanText(
+      state?.frame?.details?.[target.detailMainIdeaIndex]?.[target.detailIndex]
+    );
+  }
+  if (component === "soWhat") return cleanText(state?.frame?.soWhat);
+  return "";
+}
+
+function getActivePurposefulRefinement(state) {
+  const refinement = state?.pending?.purposefulRefinement;
+  if (!refinement ||
+      !["offer", "working"].includes(refinement.phase) ||
+      refinement.interactionMode !== state.interactionMode ||
+      !refinement.resumePending?.type ||
+      !cleanText(refinement.acceptedWork) ||
+      getPurposefulRefinementWork(state, refinement.component, refinement.target) !==
+        cleanText(refinement.acceptedWork)) return null;
+
+  const contract = getInstructionalContract(refinement.component, "readyToProgress");
+  if (!contract?.progressionBehavior?.purposefulRefinement?.preserveAcceptedWork ||
+      contract.contractId !== refinement.contractId) return null;
+
+  return refinement;
+}
+
+function beginPurposefulRefinementRevision(state, refinement) {
+  const target = refinement.target;
+  let pending;
+
+  if (state.interactionMode === "strengthen") {
+    const types = {
+      mainIdeas: "strengthenCurrentMainIdea",
+      details: "strengthenCurrentEssentialDetail",
+      soWhat: "strengthenCurrentSoWhat",
+    };
+    pending = { type: types[refinement.component], captureMode: "strengthen" };
+    if (refinement.component !== "soWhat") pending.index = 0;
+    if (refinement.component === "details") pending.detailIndex = 0;
+  } else if (refinement.component === "mainIdeas") {
+    pending = { type: "reviseMainIdeaAt", index: target.mainIdeaIndex, captureMode: "revision" };
+  } else if (refinement.component === "details") {
+    pending = { type: "reviseDetailAt", index: target.detailMainIdeaIndex,
+      detailIndex: target.detailIndex, captureMode: "revision" };
+  } else if (refinement.component === "soWhat") {
+    pending = { type: "confirmSoWhat", awaitingRevision: true, captureMode: "revision" };
+  }
+
+  if (!pending?.type) return false;
+
+  state.pending = {
+    ...pending,
+    purposefulRefinement: {
+      ...structuredClone(refinement),
+      phase: "working",
+      clarificationCount: 0,
+    },
+  };
+  return true;
+}
+
+function restorePurposefulRefinementContinuation(state, refinement) {
+  state.pending = structuredClone(refinement.resumePending);
+  return state;
+}
+
+function finalizeAcceptedWorkContinuation(state, priorRefinement = null) {
+  const authorization = state?.progressionAuthorization;
+  if (authorization?.authorized !== true) return state;
+  const component = authorization.frameComponent;
+  const finding = state?.componentInstructionalFinding;
+
+  // Successful revision resumes the original continuation at the same target.
+  if (priorRefinement?.phase === "working" && priorRefinement.component === component) {
+    const evidence = finding?.evidence || {};
+    const sameTarget = component === "soWhat" ||
+      (component === "mainIdeas" && evidence.revisionIndex === priorRefinement.target.mainIdeaIndex) ||
+      (component === "details" &&
+        evidence.currentMainIdeaIndex === priorRefinement.target.detailMainIdeaIndex &&
+        evidence.currentDetailIndex === priorRefinement.target.detailIndex);
+
+    if (sameTarget) {
+      // Strengthen already has a fresh completion checkpoint.
+      // Do not restore stale completedWork.
+      if (state.interactionMode === "build") {
+        restorePurposefulRefinementContinuation(state, priorRefinement);
+      }
+
+      // A repeated goal alone must not reopen the invitation.
+      if (authorization.acceptedWorkContinuation?.disposition !== "initiateRequestedRefinement") {
+        return state;
+      }
+    }
+  }
+
+  const continuation = authorization.acceptedWorkContinuation;
+  const policy = state?.instructionalContractSelection?.selectedContract
+    ?.progressionBehavior?.purposefulRefinement;
+  const offered = continuation?.disposition === "offerPurposefulRefinement" &&
+    policy?.offerOnExpressedGoal;
+  const requested = continuation?.disposition === "initiateRequestedRefinement" &&
+    policy?.initiateOnExplicitRequest;
+
+  if (!continuation?.acceptanceAuthorized ||
+      !continuation.exactTargetEstablished ||
+      (!offered && !requested) ||
+      !state.pending?.type ||
+      !policy.preserveAcceptedWork ||
+      !policy.resumeExistingProgression) return state;
+
+  const acceptedWork = getPurposefulRefinementWork(state, component, continuation.target);
+  if (!acceptedWork) return state;
+
+  const expression = continuation.expressions.find(e =>
+    e.kind === (requested ? "explicitRefinementRequest" : "expressedRefinementGoal")
+  );
+  if (!expression?.evidenceText) return state;
+
+  const refinement = {
+    contractId: authorization.selectedContractId,
+    interactionMode: state.interactionMode,
+    component,
+    target: structuredClone(continuation.target),
+    acceptedWork,
+    goalText: expression.evidenceText,
+    phase: "offer",
+    clarificationCount: 0,
+    resumePending: structuredClone(state.pending),
+  };
+
+  if (requested) {
+    beginPurposefulRefinementRevision(state, refinement);
+  } else {
+    state.pending.purposefulRefinement = refinement;
+  }
+
+  return state;
+}
+
 function buildProgressionAuthorization(
   state,
   {
