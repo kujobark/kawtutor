@@ -671,15 +671,31 @@ async function buildObservationReport(
       3
     );
 
-    const rawStage =
-    cleanText(
-      getStage(state) || ""
-    );
+   const activeInstructionalLocation =
+    resolveActiveInstructionalLocation(state);
 
   const activeFrameComponent =
     cleanText(
-      getBaseStage(rawStage) || ""
+      activeInstructionalLocation.inScope
+        ? activeInstructionalLocation.frameComponent || ""
+        : activeInstructionalLocation.structuralComponent || ""
     );
+
+  const observationLocationContext =
+    activeInstructionalLocation.inScope
+      ? "\n\nActive instructional location (read-only):\n" +
+        JSON.stringify({
+          activity: activeInstructionalLocation.activity,
+          targetComponent: activeInstructionalLocation.targetComponent,
+          captureMode: activeInstructionalLocation.captureMode,
+          mainIdeaIndex: activeInstructionalLocation.mainIdeaIndex,
+          detailMainIdeaIndex: activeInstructionalLocation.detailMainIdeaIndex,
+          detailIndex: activeInstructionalLocation.detailIndex,
+        }, null, 2) +
+        "\nIndexes are zero-based runtime references." +
+        "\nDistinguish supporting-context collection from active component capture." +
+        "\nA checkpoint does not by itself establish that the student is submitting a revision."
+      : "";
 
   const activeComponentKnowledge =
     KU_FRAME_COMPONENTS
@@ -731,7 +747,7 @@ Rules:
 - Return only the required JSON object.`;
 
   const user = `Active Frame component:
-${activeFrameComponent || "(none)"}
+${activeFrameComponent || "(none)"}${observationLocationContext}
 
 Component purpose:
 ${
@@ -1063,6 +1079,9 @@ function buildEvidenceState(
 
       rawStage:
         getStage(safeState),
+
+      activeInstructionalLocation:
+        resolveActiveInstructionalLocation(safeState),
 
       parentAnchor:
         getParentAnchorContext(safeState),
