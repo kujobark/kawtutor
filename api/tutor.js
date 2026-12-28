@@ -742,6 +742,25 @@ async function buildObservationReport(
       ?.[activeFrameComponent] ||
     null;
 
+  const includeInstructionalExpressions =
+    activeInstructionalLocation.inScope &&
+    ["mainIdeas", "details", "soWhat"].includes(activeFrameComponent);
+
+  const instructionalExpressionInstructions = includeInstructionalExpressions
+    ? `
+
+Additional evidence: report the following directly expressed goals and requests separately in instructionalExpressions. These are observable words, not inferred intent.
+
+- expressedRefinementGoal: the student says what they want their own work to accomplish, without explicitly asking Kaw for help.
+- explicitRefinementRequest: the student explicitly asks Kaw to help strengthen, clarify, expand, or otherwise improve their existing thinking.
+- componentClarificationRequest: the student asks what a Frame component or relevant criterion means.
+- processClarificationRequest: the student asks how to proceed or what to do in the routine.
+- evaluationRequest: the student asks whether their own work meets a criterion or is sufficient.
+- unspecifiedAssistanceRequest: the student asks for help but does not specify the kind of help.
+
+A goal does not by itself establish a request. A question about a definition, directions, or adequacy is not by itself a refinement request. Do not infer what assistance a student wants. Report multiple distinct expressions if present, with exact student excerpts. A student can contribute subject-matter content and express a goal or request in the same turn. Use [] if no expression is directly supported. These labels supplement, and do not replace, observations and componentContribution.`
+    : "";
+  
   const system = `You are the governed AI Observation Layer for Kaw Companion.
 
 Your only responsibility is to report directly observable evidence from the student's current interaction.
@@ -784,7 +803,7 @@ Rules:
 - Do not paraphrase the evidence excerpt.
 - Include only observations directly supported by the student's words.
 - An empty observations array is valid.
-- Return only the required JSON object.`;
+- Return only the required JSON object.${instructionalExpressionInstructions}`;
 
   const user = `Active Frame component:
 ${activeFrameComponent || "(none)"}${observationLocationContext}
@@ -924,16 +943,39 @@ Report only directly observable evidence from the current student interaction.`;
                   ],
                 },
 
+                  ...(includeInstructionalExpressions ? {
+                  instructionalExpressions: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      additionalProperties: false,
+                      properties: {
+                        kind: {
+                          type: "string",
+                          enum: INSTRUCTIONAL_EXPRESSION_KINDS,
+                        },
+                        evidenceText: {
+                          type: "string",
+                        },
+                      },
+                      required: ["kind", "evidenceText"],
+                    },
+                  },
+                } : {}),
+                
                 ambiguityPresent: {
                   type:
                     "boolean",
                 },
               },
 
-                          required: [
+                         required: [
                 "observations",
                 "componentContribution",
                 "ambiguityPresent",
+                ...(includeInstructionalExpressions
+                  ? ["instructionalExpressions"]
+                  : []),
               ],
             },
           },
@@ -966,8 +1008,10 @@ Report only directly observable evidence from the current student interaction.`;
 
     return sanitizeObservationReport(
       parsed,
-      text
+      text,
+      includeInstructionalExpressions
     );
+    
   } catch (error) {
     console.error(
       "Observation Report error:",
