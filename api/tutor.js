@@ -2006,7 +2006,7 @@ const INSTRUCTIONAL_PLAYBOOK = {
         "Address the student's clarification request by explaining the relevant purpose or criteria of a Main Idea. Help the student understand how a Main Idea organizes an important aspect of the Key Topic and provides a foundation for related Essential Details. Do not supply an organizing idea, identify content for the student, or generate a Main Idea statement. Return the student to their own thinking with one intentional question.",
 
       communicationPattern:
-        "acknowledgeThenQuestion",
+        "clarifyThenQuestion",
 
       aiContextualizes:
         true,
@@ -2491,7 +2491,7 @@ const INSTRUCTIONAL_PLAYBOOK = {
         "Address the student's clarification request by explaining the relevant purpose or criteria of an Essential Detail. Help the student understand how an Essential Detail supports, explains, or develops its associated Main Idea. Do not supply supporting information, examples from the student's content, or an Essential Detail statement. Return the student to their own thinking with one intentional question.",
 
       communicationPattern:
-        "acknowledgeThenQuestion",
+        "clarifyThenQuestion",
 
       aiContextualizes:
         true,
@@ -2976,7 +2976,7 @@ const INSTRUCTIONAL_PLAYBOOK = {
         "Address the student's clarification request by explaining the relevant purpose or criteria of the So What. Help the student understand how a So What communicates the significance or broader meaning of their Frame. Do not supply the significance, conclusion, or So What statement. Return the student to their own thinking with one intentional question.",
 
       communicationPattern:
-        "acknowledgeThenQuestion",
+        "clarifyThenQuestion",
 
       aiContextualizes:
         true,
@@ -9553,6 +9553,11 @@ const INSTRUCTIONAL_COMMUNICATION = {
         "Briefly acknowledge only the authentic progress established by the Instructional Finding. When helpful, reference the student's own accepted or observable language so the response shows that Kaw is listening to their thinking. Then express the predetermined Thinking Move as one concise, natural, student-friendly question. Sound warm and encouraging without exaggerating success, evaluating beyond the established finding, or generating student work."
     },
 
+    clarifyThenQuestion: {
+      instruction:
+        "Briefly address the student's observed clarification request within the predetermined Thinking Move. Explain the relevant Framing Routine purpose, criteria, or instructional process in clear, student-friendly language. Do not supply, generate, rewrite, or complete the student's thinking. Then return the student to their current instructional task with one concise, intentional question."
+    },
+
     briefReassuranceThenQuestion: {
       instruction:
         "Use one brief, natural, supportive lead-in that helps the student stay engaged without implying success, failure, effort, emotion, or understanding that has not been established. Then express the predetermined Thinking Move as one concise, student-friendly question. Sound like a calm, encouraging teacher rather than a system message, rubric, or scripted tutor."
@@ -10255,7 +10260,13 @@ const guidedConstructionVisualArchitecture =
         communicationPattern ===
           "acknowledgeThenQuestion" ||
         communicationPattern ===
-          "briefReassuranceThenQuestion",
+          "briefReassuranceThenQuestion" ||
+        communicationPattern ===
+          "clarifyThenQuestion",
+
+      mayProvideBriefClarification:
+        communicationPattern ===
+          "clarifyThenQuestion",
 
       mayAcknowledgeProgress:
         communicationPattern ===
