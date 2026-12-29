@@ -39414,8 +39414,11 @@ if (
         navigationAuthorized:
           false,
 
-        resolvedTarget:
-          null,
+        resolvedTarget: {
+          component: "details",
+          mainIdeaIndex,
+          detailIndex: null,
+        },
 
         validationEvidence: [
           "detailTargetNotUniquelyResolved",
