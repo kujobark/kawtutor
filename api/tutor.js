@@ -13294,11 +13294,6 @@ function validateIsAboutResponse(
   const text =
     cleanText(response);
 
-  const words =
-    text
-      .split(/\s+/)
-      .filter(Boolean);
-
   if (!text) {
     return {
       valid: false,
@@ -13371,7 +13366,9 @@ function validateIsAboutResponse(
     };
   }
 
-  if (words.length < 4) {
+  // Length alone cannot establish insufficient thinking.
+  // Only input without letters or numbers lacks candidate text.
+  if (!/[\p{L}\p{N}]/u.test(text)) {
     return {
       valid: false,
 
