@@ -33128,6 +33128,188 @@ function getKeyTopicFeedback() {
   );
 }
 
+// ------------------------------------------------------
+// KEY TOPIC — BOUNDED FOUNDATIONAL INTERPRETATION
+// ------------------------------------------------------
+// Interpretation is read-only. A proposed restatement is
+// not accepted work and must not be saved by this helper.
+
+function sanitizeKeyTopicInterpretation(raw, observedContribution) {
+  const sourceText = cleanText(observedContribution);
+  const unclear = reason => ({
+    status: "clarificationRequired",
+    reason,
+  });
+
+  if (!raw || !sourceText ||
+      !["topicName", "topicRestatement", "topicAndExplanation"].includes(raw.form) ||
+      raw.assignmentAlignment !== "aligned" ||
+      !Number.isFinite(raw.confidence) ||
+      raw.confidence < 0.9 || raw.confidence > 1) {
+    return unclear("interpretationNotEstablished");
+  }
+
+  const topicEvidence = cleanText(raw.topicEvidenceText);
+  const proposedKeyTopic = cleanText(raw.proposedKeyTopic);
+  const isAboutEvidence = cleanText(raw.isAboutEvidenceText);
+
+  const isObservedExcerpt = text =>
+    Boolean(text) && sourceText.toLowerCase().includes(text.toLowerCase());
+
+  if (!isObservedExcerpt(topicEvidence) ||
+      !proposedKeyTopic ||
+      isBadKeyTopic(proposedKeyTopic)) {
+    return unclear("topicEvidenceNotEstablished");
+  }
+
+  // A tentative label may select or reorder the student's words,
+  // but may not introduce new subject-matter vocabulary.
+  const words = text =>
+    text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+
+  const sourceWords = words(topicEvidence);
+  const proposedWords = words(proposedKeyTopic);
+
+  if (!proposedWords.length) return unclear("topicEvidenceNotEstablished");
+
+  for (const word of proposedWords) {
+    const index = sourceWords.indexOf(word);
+    if (index < 0) return unclear("unsupportedProposedWording");
+    sourceWords.splice(index, 1);
+  }
+
+  if (raw.form === "topicAndExplanation") {
+    if (!isObservedExcerpt(isAboutEvidence) ||
+        isAboutEvidence.toLowerCase() === proposedKeyTopic.toLowerCase()) {
+      return unclear("explanationEvidenceNotEstablished");
+    }
+  } else if (isAboutEvidence) {
+    return unclear("ambiguousComponentBoundary");
+  }
+
+  // An unchanged topic name and a suggested restatement
+  // are different kinds of evidence.
+  const form =
+    raw.form === "topicName" &&
+    proposedKeyTopic.toLowerCase() !== sourceText.toLowerCase()
+      ? "topicRestatement"
+      : raw.form;
+
+  return {
+    status: "interpreted",
+    form,
+    observedContribution: sourceText,
+    topicEvidenceText: topicEvidence,
+    proposedKeyTopic,
+    isAboutEvidenceText: isAboutEvidence,
+    assignmentAlignment: raw.assignmentAlignment,
+    confidence: raw.confidence,
+  };
+}
+
+async function interpretKeyTopicContribution(state, message) {
+  const assignment = state?.frameMeta?.assignmentContext;
+  const text = cleanText(message);
+  const report = state?.observationReport;
+
+  if (state?.interactionMode !== "build" ||
+      assignment?.confirmed !== true ||
+      !cleanText(assignment.raw) ||
+      !state?.frame || cleanText(state.frame.keyTopic) ||
+      (state.pending?.type && state.pending.type !== "reviseKeyTopic")) {
+    return { status: "notApplicable" };
+  }
+
+  if (report?.source === "observationUnavailable") {
+    return { status: "unavailable" };
+  }
+
+  const observedContribution =
+    cleanText(report?.componentContribution?.evidenceText);
+
+  if (cleanText(report?.studentInteraction) !== text ||
+      report?.componentContribution?.observed !== true ||
+      !observedContribution ||
+      !text.toLowerCase().includes(observedContribution.toLowerCase())) {
+    return { status: "noEvidence" };
+  }
+
+  const system = `You provide bounded semantic evidence for the Key Topic component of the KU Framing Routine.
+
+The confirmed assignment and exact observed student contribution are read-only evidence.
+Distinguish:
+- topicName: the student has directly named a central subject, regardless of word count.
+- topicRestatement: a recognizable subject is embedded in wording that could be expressed more concisely.
+- topicAndExplanation: the student has expressed both a recognizable subject and additional meaning that might function as an Is About.
+- unclear: the subject or component boundary cannot be interpreted reliably.
+
+A full sentence is not automatically a combined contribution. A long topic name is not automatically insufficient.
+Identify assignmentAlignment as aligned, notAligned, or unclear based on the confirmed assignment.
+Copy topicEvidenceText and any isAboutEvidenceText as exact excerpts from the observed contribution.
+For proposedKeyTopic, use only words present in topicEvidenceText. You may select or reorder those words to name the same subject, but preserve its meaning and scope. Do not invent content or add a conclusion.
+For topicName, preserve the student's observed wording.
+For topicAndExplanation, include the exact student-authored explanation, not a generated paraphrase. The explanation is only a candidate Is About.
+Use empty strings for unsupported evidence. If uncertain, return unclear.
+Do not validate, save, advance, select instruction, or answer the assignment.
+Return only the required JSON object.`;
+
+  const user = JSON.stringify({
+    confirmedAssignment: cleanText(assignment.understanding || assignment.raw),
+    originalAssignment: cleanText(assignment.raw),
+    observedContribution,
+  }, null, 2);
+
+  try {
+    const response = await client.chat.completions.create({
+      model: DEFAULT_MODEL,
+      ...(USE_GPT_62_SOL
+        ? { reasoning_effort: "low" }
+        : { reasoning_effort: "none", temperature: 0 }),
+      response_format: {
+        type: "json_schema",
+        json_schema: {
+          name: "key_topic_interpretation",
+          strict: true,
+          schema: {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              form: {
+                type: "string",
+                enum: ["topicName", "topicRestatement",
+                  "topicAndExplanation", "unclear"],
+              },
+              topicEvidenceText: { type: "string" },
+              proposedKeyTopic: { type: "string" },
+              isAboutEvidenceText: { type: "string" },
+              assignmentAlignment: {
+                type: "string",
+                enum: ["aligned", "notAligned", "unclear"],
+              },
+              confidence: { type: "number", minimum: 0, maximum: 1 },
+            },
+            required: ["form", "topicEvidenceText", "proposedKeyTopic",
+              "isAboutEvidenceText", "assignmentAlignment", "confidence"],
+          },
+        },
+      },
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+    });
+
+    const parsed = JSON.parse(
+      response?.choices?.[0]?.message?.content || "{}"
+    );
+
+    return sanitizeKeyTopicInterpretation(parsed, observedContribution);
+  } catch (error) {
+    console.error("Key Topic interpretation error:", error);
+    return { status: "unavailable" };
+  }
+}
+
 // Parse pattern: "X is about Y"
 function parseKeyTopicIsAbout(msg) {
   const m = cleanText(msg);
