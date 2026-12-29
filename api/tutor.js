@@ -800,7 +800,8 @@ const keyTopicCapture =
   activeFrameComponent === "keyTopic" &&
   state?.interactionMode === "build" &&
   state?.frameMeta?.assignmentContext?.confirmed === true &&
-  (!state?.pending?.type || state.pending.type === "reviseKeyTopic");
+  (!state?.pending?.type ||
+    ["reviseKeyTopic", "confirmKeyTopicInterpretation"].includes(state.pending.type));
 
 const system = `You are the governed AI Observation Layer for Kaw Companion.
 
@@ -37808,6 +37809,12 @@ function buildRedirectInterpretationEligibility(
       ["1", "2"].includes(text)) {
     return { eligible: false, reason: "purposefulRefinementChoice" };
   }
+
+  // Confirmation of a tentative Key Topic owns explicit choices.
+if (pendingType === "confirmKeyTopicInterpretation" &&
+    (isAffirmative(text) || isNegative(text) || text === "2")) {
+  return { eligible: false, reason: "keyTopicInterpretationChoice" };
+}
   
   // Language confirmation is already owned by its
   // dedicated deterministic runtime pathway.
@@ -43980,58 +43987,54 @@ return s;
   // Normal capture
   // ----------------
 
-  // 1) Extraction rule: "X is about Y"
-  const parsed = parseKeyTopicIsAbout(msg);
-  if (parsed) {
-    if (!s.frame.keyTopic) {
-  s.frame.keyTopic = cleanFrameText(parsed.keyTopic).replace(/[.!?]$/, "");
-}
-  
-    if (!s.frame.isAbout) {
-      // Route extracted Is About content through governed capture.
-    await applyIsAboutCapture(
-      s,
-      s.frame.keyTopic
-        ? msg
-        : parsed.isAbout
-);
-    } else {
-      s.pending = { type: "confirmIsAbout" };
-    }
-    return s;
-  }
-
-  // 2) Key Topic capture 
-   if (!s.frame.keyTopic) {
-    const cleaned = cleanText(msg);
-    const wc = cleaned.split(/\s+/).filter(Boolean).length;
-  
-    if (!isBadKeyTopic(cleaned) && wc <= 6) {
-      s.frame.keyTopic = cleanFrameText(cleaned).replace(/[.!?]$/, "");
-      s.pending = null;
-      return s;
-    }
-  
-  if (
-  isStuckMessage(cleaned) ||
-  isWeakFrameResponse(cleaned) ||
-  isMetaResponse(cleaned)
-) {
-  s.pending = {
-    type: "reviseKeyTopic",
-    feedback:
-      "🧩 Key Topic\n\nThat’s okay—let’s keep it simple. Your Key Topic is the main subject of your assignment.\n\nWhat main topic are you exploring?",
-  };
-
+ // Resolve a tentative interpretation before fresh Key Topic capture.
+if (await resolveKeyTopicInterpretationConfirmation(s, msg)) {
   return s;
 }
 
-s.pending = {
-  type: "reviseKeyTopic",
-  feedback:
-    getKeyTopicFeedback(),};
+// Key Topic capture uses bounded interpretation rather than word count.
+if (!s.frame.keyTopic) {
+  const interpretation = await interpretKeyTopicContribution(s, msg);
 
-return s;
+  if (interpretation.status === "interpreted") {
+    if (interpretation.form === "topicName" &&
+        !interpretation.proposedKeyTopic.includes("?")) {
+      s.frame.keyTopic = cleanFrameText(
+        interpretation.proposedKeyTopic
+      ).replace(/[.!?]$/, "");
+
+      s.pending = null;
+      return s;
+    }
+
+    const assignment = s.frameMeta.assignmentContext;
+    s.pending = {
+      type: "confirmKeyTopicInterpretation",
+      assignmentRaw: cleanText(assignment.raw),
+      assignmentUnderstanding: cleanText(
+        assignment.understanding || assignment.raw
+      ),
+      originalStudentInteraction: msg,
+      interpretation: structuredClone(interpretation),
+      confirmationClarificationCount: 0,
+    };
+
+    if (getPendingKeyTopicInterpretation(s)) {
+      return s;
+    }
+  }
+
+  const feedback = interpretation.status === "unavailable"
+    ? "I couldn't check your response just now. What is the main topic you are exploring?"
+    : interpretation.status === "noEvidence"
+      ? "Your Key Topic names the main subject of your assignment. What main topic are you exploring?"
+      : getKeyTopicFeedback();
+
+  s.pending = {
+    type: "reviseKeyTopic",
+    feedback,
+  };
+  return s;
 }
 
   // 3) Is About capture + checkpoint
