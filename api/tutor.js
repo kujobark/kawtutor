@@ -9182,7 +9182,8 @@ function beginPurposefulRefinementRevision(state, refinement) {
   const target = refinement.target;
   let pending;
 
-  if (state.interactionMode === "strengthen") {
+if (state.interactionMode === "strengthen" &&
+    !refinement.resumePending?.canonicalRevisionPending) {
     const types = {
       mainIdeas: "strengthenCurrentMainIdea",
       details: "strengthenCurrentEssentialDetail",
@@ -35203,16 +35204,25 @@ function resolveActiveInstructionalLocation(state) {
     case "strengthenCurrentSoWhat":
       return location("soWhat", "capture", { captureMode: "strengthen" });
 
-    case "strengthenComponentComplete": {
-      const component = pending.component;
-      if (!scopedComponents.has(component)) return base;
-      return location(component, "checkpoint", {
-        captureMode: "strengthen",
-        mainIdeaIndex: component === "mainIdeas" ? 0 : null,
-        detailMainIdeaIndex: component === "details" ? 0 : null,
-        detailIndex: component === "details" ? 0 : null,
-      });
-    }
+  case "strengthenComponentComplete": {
+  const component = pending.component;
+  if (!scopedComponents.has(component)) return base;
+
+  const revision = pending.canonicalRevisionPending;
+
+  return location(component, "checkpoint", {
+    captureMode: revision ? "revision" : "strengthen",
+    mainIdeaIndex: component === "mainIdeas"
+      ? indexOrNull(revision?.index ?? 0)
+      : null,
+    detailMainIdeaIndex: component === "details"
+      ? indexOrNull(revision?.index ?? 0)
+      : null,
+    detailIndex: component === "details"
+      ? indexOrNull(revision?.detailIndex ?? 0)
+      : null,
+  });
+}
 
     // Build: explicit pending pathways outrank structural completeness.
     case "collectAnotherMainIdea":
@@ -40617,6 +40627,120 @@ const sameExactLocation =
     },
   };
 }
+
+// Preserve the exact canonical target when navigation reaches accepted
+// work outside the native single-component Strengthen capture.
+function finalizeCanonicalStrengthenRevision(previous, state) {
+  if (state.interactionMode !== "strengthen") return state;
+
+  const pending = previous?.pending;
+  const authorization = state.progressionAuthorization;
+  const finding = state.componentInstructionalFinding;
+  const component = authorization?.frameComponent;
+  const evidence = finding?.evidence || {};
+  const context = state.strengthenContext;
+
+  if (authorization?.authorized !== true || !context ||
+      finding?.frameComponent !== component) return state;
+
+  let target, revision, label, icon;
+
+  if (component === "mainIdeas" && pending?.type === "reviseMainIdeaAt" &&
+      evidence.revisionIndex === pending.index &&
+      state.pending?.type === "confirmMainIdeas") {
+
+    target = { mainIdeaIndex: pending.index };
+
+    revision = {
+      type: "reviseMainIdeaAt",
+      index: pending.index,
+      captureMode: "revision"
+    };
+
+    label = "Main Idea";
+    icon = "💡";
+
+  } else if (component === "details" && pending?.type === "reviseDetailAt" &&
+      evidence.currentMainIdeaIndex === pending.index &&
+      evidence.currentDetailIndex === pending.detailIndex &&
+      state.pending?.type === "confirmDetails") {
+
+    target = {
+      detailMainIdeaIndex: pending.index,
+      detailIndex: pending.detailIndex
+    };
+
+    revision = {
+      type: "reviseDetailAt",
+      index: pending.index,
+      detailIndex: pending.detailIndex,
+      captureMode: "revision"
+    };
+
+    label = "Essential Detail";
+    icon = "✍️";
+
+  } else if (component === "soWhat" && pending?.type === "confirmSoWhat" &&
+      pending.awaitingRevision === true &&
+      state.pending?.type === "confirmSoWhat") {
+
+    target = {};
+
+    revision = {
+      type: "confirmSoWhat",
+      awaitingRevision: true,
+      captureMode: "revision"
+    };
+
+    label = "So What";
+    icon = "🌟";
+
+  } else {
+    return state;
+  }
+
+  const oldWork =
+    getPurposefulRefinementWork(previous, component, target);
+
+  const acceptedWork =
+    getPurposefulRefinementWork(state, component, target);
+
+  if (!oldWork || !acceptedWork) return state;
+
+  if (component === "mainIdeas") {
+    context.mainIdeas = [...state.frame.parentItems];
+
+    if (pending.index === 0 && context.currentMainIdea === oldWork)
+      context.currentMainIdea = acceptedWork;
+
+    if (pending.index === 0 && context.supportingMainIdea === oldWork)
+      context.supportingMainIdea = acceptedWork;
+
+  } else if (component === "details") {
+
+    if (pending.index === 0 && pending.detailIndex === 0 &&
+        context.currentEssentialDetail === oldWork)
+      context.currentEssentialDetail = acceptedWork;
+
+  } else {
+    context.currentSoWhat = acceptedWork;
+  }
+
+  state.pending = {
+    type: "strengthenComponentComplete",
+    component,
+    componentLabel: label,
+    completedWork: acceptedWork,
+    revisePendingType: revision.type,
+    canonicalRevisionPending: revision,
+    successMessage: "Your revised " + label + " is accepted.",
+    displayIcon: icon,
+    displayLabel: label,
+    instructionalFinding: structuredClone(finding),
+  };
+
+  return state;
+}
   
 // ---------------------
 // STATE UPDATE (SSOT)
@@ -40632,8 +40756,11 @@ async function updateStateFromStudent(state, message) {
   const authorization = result.progressionAuthorization;
     if (authorization?.authorized === true) {
     return attachAcceptedWorkClarification(
-      finalizeAcceptedWorkContinuation(result, priorRefinement)
-    );
+  finalizeAcceptedWorkContinuation(
+    finalizeCanonicalStrengthenRevision(state, result),
+    priorRefinement
+  )
+);
   }
   if (priorRefinement?.phase === "working" && result.pending?.type) {
     const location = resolveActiveInstructionalLocation(result);
@@ -40852,8 +40979,10 @@ function routeCaptureClarification(state) {
     activationState.pending.index = location.detailMainIdeaIndex;
   }
 
-  if (state.interactionMode === "strengthen") {
-    const context = state.strengthenContext || {};
+  if (state.interactionMode === "strengthen" &&
+    !["reviseMainIdeaAt", "reviseDetailAt", "confirmSoWhat"].includes(location.pendingType) &&
+    !state.pending?.canonicalRevisionPending) {
+  const context = state.strengthenContext || {};
     const frame = activationState.frame;
     frame.keyTopic = context.keyTopic || frame.keyTopic;
     frame.isAbout = context.isAbout || frame.isAbout;
@@ -42442,16 +42571,15 @@ displayIcon:
   }
 
   if (choice === "2") {
-    const revisePendingType =
-      s.pending.revisePendingType;
+  const revisePendingType =
+    s.pending.revisePendingType;
 
-    s.pending = {
-      type:
-        revisePendingType,
-    };
+  s.pending = s.pending.canonicalRevisionPending
+    ? structuredClone(s.pending.canonicalRevisionPending)
+    : { type: revisePendingType };
 
-    return s;
-  }
+  return s;
+}
 
   if (choice === "3") {
     s.pending = {
