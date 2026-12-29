@@ -40156,10 +40156,115 @@ async function updateStateFromStudent(state, message) {
   return result;
 }
 
+// ------------------------------------------------------
+// CLARIFICATION — ORDINARY CAPTURE INTERRUPTION
+// Reuse the governed contract for this response only.
+// The existing pending location retains runtime authority.
+// ------------------------------------------------------
+function routeCaptureClarification(state) {
+  const location = resolveActiveInstructionalLocation(state);
+  const finding =
+    state?.instructionalAssessment?.interactionInstructionalFinding;
+  const situation = state?.instructionalSituation;
+
+  if (
+    !location.inScope ||
+    location.activity !== "capture" ||
+    !["mainIdeas", "details", "soWhat"].includes(location.frameComponent) ||
+    situation?.instructionalSituation !== "clarificationNeeded" ||
+    situation.frameComponent !== location.frameComponent ||
+    finding?.interactionSituation !== "clarificationRequested" ||
+    finding.responseFunctionsOnlyAsInteraction !== true ||
+    state?.observationReport?.componentContribution?.observed === true ||
+    getActivePurposefulRefinement(state) ||
+    Number(state?.pending?.progressiveSupportStage ??
+      state?.pending?.supportLevel ?? 0) > 0 ||
+    state?.pending?.guidedConstructionAdditionalSupportEndpoint === true
+  ) return false;
+
+  const expressions = sanitizeInstructionalExpressions(
+    state?.observationReport?.instructionalExpressions,
+    state?.observationReport?.studentInteraction
+  );
+  if (expressions.some(expression =>
+    !["componentClarificationRequest", "processClarificationRequest"]
+      .includes(expression.kind)
+  )) return false;
+
+  const selection = buildInstructionalContractSelection(situation);
+  const contract = selection?.selectedContract;
+  if (!contract) return false;
+
+  // Prepare an execution view without hydrating or modifying
+  // the student's canonical Frame or persistent pending state.
+  const activationState = {
+    ...state,
+    frame: { ...state.frame },
+    pending: {
+      ...(state.pending || {}),
+      instructionalFinding: {
+        ...finding,
+        relationshipStatus: "undetermined",
+      },
+    },
+  };
+
+  if (location.frameComponent === "details") {
+    activationState.pending.index = location.detailMainIdeaIndex;
+  }
+
+  if (state.interactionMode === "strengthen") {
+    const context = state.strengthenContext || {};
+    const frame = activationState.frame;
+    frame.keyTopic = context.keyTopic || frame.keyTopic;
+    frame.isAbout = context.isAbout || frame.isAbout;
+
+    if (location.frameComponent === "mainIdeas") {
+      frame.parentItems = context.currentMainIdea
+        ? [context.currentMainIdea] : [];
+    } else if (location.frameComponent === "details") {
+      frame.parentItems = [context.supportingMainIdea ||
+        getIdeaList(state)[0] || ""];
+      frame.details = [context.currentEssentialDetail
+        ? [context.currentEssentialDetail] : []];
+    } else {
+      frame.parentItems = Array.isArray(context.mainIdeas) &&
+        context.mainIdeas.length ? context.mainIdeas : getIdeaList(state);
+      frame.soWhat = context.currentSoWhat || frame.soWhat;
+    }
+  }
+
+  const previousActivation = state?.pending?.instructionalActivation;
+  const continuation = {
+    interactionMode: location.interactionMode,
+    frameComponent: location.frameComponent,
+    captureMode: location.captureMode,
+    mainIdeaIndex: location.mainIdeaIndex,
+    detailMainIdeaIndex: location.detailMainIdeaIndex,
+    detailIndex: location.detailIndex,
+    taskPrompt: computeNextQuestion(structuredClone(state)),
+    existingThinkingMove:
+      previousActivation?.contractId !== contract.contractId
+        ? previousActivation?.execution?.thinkingMove || null : null,
+  };
+
+  const activation = activateInstructionalContract(
+    contract, activationState, continuation
+  );
+  if (!activation?.aiPayload) return false;
+
+  state.instructionalContractSelection = selection;
+  delete state.progressionAuthorization;
+  state.turnInstructionalActivation = activation;
+  return true;
+}
+
 async function executeStudentRuntime(state, message, onCaptureBoundary) {
   const msg = cleanText(message);
   const s = structuredClone(state);
 
+  delete s.turnInstructionalActivation;
+  
   ensureBuckets(s);
 
   if (!s.frameMeta) {
@@ -40577,6 +40682,14 @@ s.instructionalSituation =
   structuredClone(
     instructionalSituation
   );
+
+// CLARIFICATION — ORDINARY CAPTURE
+// Address clarification before ordinary component validation.
+if (routeCaptureClarification(s)) {
+  return s;
+}
+
+// PURPOSEFUL REFINEMENT — RUNTIME ENTRY
 
 // PURPOSEFUL REFINEMENT — RUNTIME ENTRY
 // Existing navigation retains priority.
@@ -43817,7 +43930,12 @@ let state =
   }
 
 const instructionalActivation =
-  state?.pending?.instructionalActivation || null;
+  state?.turnInstructionalActivation ||
+  state?.pending?.instructionalActivation ||
+  null;
+
+// Turn-local communication never becomes persisted instructional state.
+delete state.turnInstructionalActivation;
 
 const additionalSupportEndpoint =
   state?.pending
