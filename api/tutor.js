@@ -35812,7 +35812,52 @@ for (let i = 0; i < base.frame.parentItems.length; i++) {
     base.frame.details[i] = [];
   }
 }
-  
+
+// Restore only a still-unresolved navigation clarification.
+// Revalidate against the normalized Frame; never restore a prior authorization.
+const navigationBoundary = s.redirectNavigationBoundary;
+const navigationInterpretation = navigationBoundary?.interpretation;
+
+if (
+  navigationBoundary?.artifactType === "redirectNavigationBoundary" &&
+  navigationBoundary?.version === "1.0" &&
+  navigationBoundary?.status === "clarificationRequired" &&
+  navigationInterpretation?.artifactType === "redirectInterpretation" &&
+  ["redirectObserved", "redirectPossiblyObserved"].includes(
+    navigationInterpretation.interpretationStatus
+  )
+) {
+  const validation = buildRedirectValidation(base, navigationInterpretation);
+
+  if (
+    validation?.validationStatus === "clarificationRequired" &&
+    validation.navigationAuthorized === false
+  ) {
+    base.redirectNavigationBoundary = {
+      artifactType: "redirectNavigationBoundary",
+      version: "1.0",
+      status: "clarificationRequired",
+      interpretation: structuredClone(navigationInterpretation),
+      validation: structuredClone(validation),
+
+      clarificationCount:
+        navigationBoundary.clarificationCount === 1
+          ? 1
+          : 0,
+
+      resumePrompt:
+        typeof navigationBoundary.resumePrompt === "string" &&
+        base.transcript.some(turn =>
+          turn.role === "Kaw" &&
+          turn.text === cleanText(navigationBoundary.resumePrompt)
+        )
+          ? cleanText(navigationBoundary.resumePrompt)
+          : "",
+    };
+    };
+  }
+}
+    
 return base;
 }
   
@@ -38074,7 +38119,7 @@ The student previously made a navigation request inside their KU Framing Routine
 
 Kaw asked one clarification question because the requested target could not be uniquely resolved.
 
-Your only responsibility is to interpret the student's current answer as a possible resolution of that navigation clarification.
+Your only responsibility is to interpret the student's current answer as a possible resolution or explicit cancellation of that navigation clarification.
 
 Preserve all already-established navigation meaning from the prior request.
 
@@ -38102,6 +38147,8 @@ Do not:
 - determine pedagogy;
 - interpret the response as Frame content;
 - generate student-facing communication.
+
+If the current answer clearly withdraws the navigation request and indicates that the student wants to stay at the original instructional location, return resolutionCancelled. Do not infer cancellation from uncertainty or a request to navigate to a different target.
 
 If the current answer clearly resolves the requested target, return resolutionObserved.
 
@@ -38139,8 +38186,8 @@ ${JSON.stringify(
 Student's clarification answer:
 "${text}"
 
-Resolve only the missing navigation target reference.`;
-
+Resolve only the missing navigation target reference or a clearly expressed cancellation of the navigation request.`;
+  
   try {
     const response =
       await client.chat.completions.create({
@@ -38168,13 +38215,14 @@ Resolve only the missing navigation target reference.`;
                 false,
 
               properties: {
-                resolutionStatus: {
+              resolutionStatus: {
                   type:
                     "string",
 
                   enum: [
                     "resolutionObserved",
                     "resolutionUnclear",
+                    "resolutionCancelled",
                   ],
                 },
 
@@ -38297,6 +38345,20 @@ Resolve only the missing navigation target reference.`;
           )
       );
 
+      if (
+        parsed?.resolutionStatus === "resolutionCancelled" &&
+        normalizedConfidence >= 0.9 &&
+        evidenceGrounded
+    ) {
+      return {
+        artifactType: "redirectInterpretation",
+        interpretationStatus: "redirectClarificationCancelled",
+        source: "aiBoundedRedirectClarificationResolution",
+        evidenceText,
+        confidence: normalizedConfidence,
+      };
+    }
+    
     if (
       parsed?.resolutionStatus !==
         "resolutionObserved" ||
@@ -40664,6 +40726,20 @@ const taskPrompt = supportScaffold
   return true;
 }
 
+// A navigation clarification is an interaction, not Frame content.
+function finishRedirectClarification(state, boundary, status) {
+  delete state.redirectNavigationBoundary;
+
+  state.redirectNavigationOutcome = {
+    artifactType: "redirectNavigationOutcome",
+    version: "1.0",
+    status,
+    resumePrompt: boundary?.resumePrompt || "",
+  };
+
+  return state;
+}
+
 async function executeStudentRuntime(state, message, onCaptureBoundary) {
   const msg = cleanText(message);
   const s = structuredClone(state);
@@ -40705,12 +40781,47 @@ async function executeStudentRuntime(state, message, onCaptureBoundary) {
       ?.status ===
       "clarificationRequired"
   ) {
+       const cancellationText =
+      cleanText(msg)
+        .toLowerCase()
+        .replace(/[.!?]+$/g, "");
+
+    if ([
+      "never mind",
+      "nevermind",
+      "cancel",
+      "continue",
+      "let's continue",
+      "no thanks",
+      "never mind, let's continue",
+      "nevermind, let's continue",
+      "never mind let's continue",
+      "ready to move on"
+    ].includes(cancellationText)) {
+      return finishRedirectClarification(
+        s,
+        activeRedirectNavigationBoundary,
+        "cancelled"
+      );
+    }
+
     const clarificationInterpretation =
       await interpretRedirectClarificationResolution(
         s,
         msg,
         activeRedirectNavigationBoundary
       );
+
+    if (
+      clarificationInterpretation?.interpretationStatus ===
+      "redirectClarificationCancelled"
+    ) {
+      return finishRedirectClarification(
+        s,
+        activeRedirectNavigationBoundary,
+        "cancelled"
+      );
+    }
 
     const clarificationValidation =
       buildRedirectValidation(
@@ -40778,36 +40889,63 @@ async function executeStudentRuntime(state, message, onCaptureBoundary) {
   return resolvedState;
 }
 
-    const unresolvedState =
-      structuredClone(s);
-
-    unresolvedState
-      .redirectNavigationBoundary = {
-      artifactType:
-        "redirectNavigationBoundary",
-
-      version:
-        "1.0",
-
-      status:
-        clarificationValidation
-          ?.validationStatus ===
-          "notAuthorized"
-            ? "notAuthorized"
-            : "clarificationRequired",
-
-      interpretation:
-        structuredClone(
+    if (
+      clarificationValidation?.validationStatus ===
+      "notAuthorized"
+    ) {
+      s.redirectNavigationBoundary = {
+        ...activeRedirectNavigationBoundary,
+        status: "notAuthorized",
+        interpretation: structuredClone(
           clarificationInterpretation
         ),
-
-      validation:
-        structuredClone(
+        validation: structuredClone(
           clarificationValidation
         ),
+      };
+
+      return s;
+    }
+
+    // One follow-up clarification is permitted.
+    // A second unresolved answer closes navigation
+    // without consuming the answer as component evidence.
+    if (
+      activeRedirectNavigationBoundary.clarificationCount === 1
+    ) {
+      return finishRedirectClarification(
+        s,
+        activeRedirectNavigationBoundary,
+        "clarificationExhausted"
+      );
+    }
+
+    const retainCurrentResolution =
+      clarificationValidation?.validationStatus ===
+        "clarificationRequired" &&
+      ["redirectObserved", "redirectPossiblyObserved"].includes(
+        clarificationInterpretation?.interpretationStatus
+      );
+
+    s.redirectNavigationBoundary = {
+      ...activeRedirectNavigationBoundary,
+
+      clarificationCount: 1,
+
+      interpretation: structuredClone(
+        retainCurrentResolution
+          ? clarificationInterpretation
+          : activeRedirectNavigationBoundary.interpretation
+      ),
+
+      validation: structuredClone(
+        retainCurrentResolution
+          ? clarificationValidation
+          : activeRedirectNavigationBoundary.validation
+      ),
     };
 
-    return unresolvedState;
+    return s;
   }
 
   const redirectEligibility =
@@ -40911,6 +41049,18 @@ async function executeStudentRuntime(state, message, onCaptureBoundary) {
 
       status:
         redirectValidationStatus,
+
+      clarificationCount: 0,
+
+      resumePrompt:
+        redirectValidationStatus === "clarificationRequired"
+          ? cleanText(
+              [...(s.transcript || [])]
+                .reverse()
+                .find(turn => turn?.role === "Kaw")
+                ?.text || ""
+            )
+          : "",
 
       interpretation:
         redirectInterpretation
@@ -44365,7 +44515,41 @@ When you're ready, we'll return to this same spot.
 Are you ready to check one of those supports before we continue?`
       : null;
 
+const redirectNavigationBoundary =
+  state?.redirectNavigationBoundary &&
+  typeof state.redirectNavigationBoundary === "object"
+    ? state.redirectNavigationBoundary
+    : null;
+
+const redirectNavigationOutcome =
+  state?.redirectNavigationOutcome &&
+  typeof state.redirectNavigationOutcome === "object"
+    ? state.redirectNavigationOutcome
+    : null;
+
+const navigationClarificationOnly =
+  redirectNavigationBoundary?.status ===
+    "clarificationRequired";
+
+const navigationResume =
+  ["cancelled", "clarificationExhausted"].includes(
+    redirectNavigationOutcome?.status
+  ) ||
+  redirectNavigationBoundary?.status ===
+    "notAuthorized";
+
+const preservedNavigationPrompt =
+  navigationResume && instructionalActivation
+    ? (
+        redirectNavigationOutcome?.resumePrompt ||
+        redirectNavigationBoundary?.resumePrompt ||
+        ""
+      )
+    : "";
+
 const instructionalResponse =
+  !navigationClarificationOnly &&
+  !preservedNavigationPrompt &&
   !additionalSupportResponse &&
   instructionalActivation
     ? await getInstructionalResponse(
@@ -44379,6 +44563,8 @@ const instructionalResponse =
 // support endpoint.
 if (
   instructionalActivation &&
+  !navigationClarificationOnly &&
+  !preservedNavigationPrompt &&
   !additionalSupportResponse &&
   !instructionalResponse
 ) {
@@ -44387,13 +44573,16 @@ if (
   );
 }
 
-  const redirectNavigationBoundary =
-  state?.redirectNavigationBoundary &&
-  typeof state
-    .redirectNavigationBoundary ===
-    "object"
-    ? state.redirectNavigationBoundary
-    : null;
+const normalNextQ =
+  navigationClarificationOnly
+    ? null
+    : additionalSupportResponse ||
+      preservedNavigationPrompt ||
+      (
+        instructionalActivation
+          ? instructionalResponse
+          : computeNextQuestion(state)
+      );
 
 const normalNextQ =
   additionalSupportResponse ||
@@ -44449,6 +44638,14 @@ if (
     redirectBoundaryResponse =
       "Which part of your Frame do you want to work on: Is About, a Main Idea, an Essential Detail, or So What?";
   }
+
+  if (
+    redirectNavigationBoundary.clarificationCount === 1
+  ) {
+    redirectBoundaryResponse =
+      "I'm not sure which part you mean yet. You can tell me which one, or say continue to stay here.\n\n" +
+      redirectBoundaryResponse;
+  }
 }
 
 if (
@@ -44460,16 +44657,12 @@ if (
     `I understand that you want to move to a different part of your Frame, but that part isn't available to work on right now.\n\n${normalNextQ}`;
 }
 
-  const redirectNavigationOutcome =
-  state?.redirectNavigationOutcome &&
-  typeof state
-    .redirectNavigationOutcome ===
-    "object"
-    ? state.redirectNavigationOutcome
-    : null;
-
 let redirectSuccessAcknowledgment =
-  null;
+  redirectNavigationOutcome?.status === "cancelled"
+    ? "Of course — let's keep working where we were."
+    : redirectNavigationOutcome?.status === "clarificationExhausted"
+      ? "I couldn't identify which part you meant, so let's stay here. You can ask to revisit another part again."
+      : null;
 
 if (
   redirectNavigationOutcome
