@@ -12766,24 +12766,22 @@ Return only the corrected student-facing response.
         ),
     };
 
-      if (acceptedTask) {
+    if (acceptedTask) {
       return retryValidation.valid
         ? retryResponse.trim() + "\n\n" + acceptedTask
         : acceptedFallback;
     }
-    
-      return acceptedFallback;
-}
 
-    return (response || "")
-      .toString()
-      .trim();
+     if (retryValidation.valid) {
+      return (retryResponse || "")
+        .toString()
+        .trim();
     }
   }
 
-  return null;
+  return acceptedFallback;
 }
-    
+
     return (response || "")
       .toString()
       .trim();
