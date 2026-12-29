@@ -40167,6 +40167,9 @@ function routeCaptureClarification(state) {
     state?.instructionalAssessment?.interactionInstructionalFinding;
   const situation = state?.instructionalSituation;
 
+  const supportStage = Number(state?.pending?.progressiveSupportStage ??
+    state?.pending?.supportLevel ?? 0);
+
   if (
     !location.inScope ||
     location.activity !== "capture" ||
@@ -40177,19 +40180,45 @@ function routeCaptureClarification(state) {
     finding.responseFunctionsOnlyAsInteraction !== true ||
     state?.observationReport?.componentContribution?.observed === true ||
     getActivePurposefulRefinement(state) ||
-    Number(state?.pending?.progressiveSupportStage ??
-      state?.pending?.supportLevel ?? 0) > 0 ||
-    state?.pending?.guidedConstructionAdditionalSupportEndpoint === true
+    state?.pending?.guidedConstructionAdditionalSupportEndpoint === true ||
+    state?.pending?.guidedConstructionAdditionalSupportEndpointArtifact
+      ?.endpointStatus === "established"
   ) return false;
 
   const expressions = sanitizeInstructionalExpressions(
     state?.observationReport?.instructionalExpressions,
     state?.observationReport?.studentInteraction
   );
+
   if (expressions.some(expression =>
     !["componentClarificationRequest", "processClarificationRequest"]
       .includes(expression.kind)
   )) return false;
+
+  // Clarification can interrupt Guided Construction without
+  // replacing its authoritative step or consuming student evidence.
+  let guidedScaffold = null;
+
+  if (supportStage > 0) {
+    if (supportStage !== 3) return false;
+
+    const authority = buildGuidedConstructionPathwayAuthority(state);
+
+    if (!authority.authoritative ||
+        authority.context?.frameComponent !== location.frameComponent) {
+      return false;
+    }
+
+    guidedScaffold = selectProgressiveSupportScaffold(
+      authority.instructionalContract, state
+    );
+
+    if (!guidedScaffold?.thinkingMove ||
+        guidedScaffold.guidedConstructionStep !==
+          authority.context.guidedConstructionStep) {
+      return false;
+    }
+  }
 
   const selection = buildInstructionalContractSelection(situation);
   const contract = selection?.selectedContract;
@@ -40242,10 +40271,15 @@ function routeCaptureClarification(state) {
     mainIdeaIndex: location.mainIdeaIndex,
     detailMainIdeaIndex: location.detailMainIdeaIndex,
     detailIndex: location.detailIndex,
-    taskPrompt: computeNextQuestion(structuredClone(state)),
-    existingThinkingMove:
-      previousActivation?.contractId !== contract.contractId
+    taskPrompt: guidedScaffold
+      ? null : computeNextQuestion(structuredClone(state)),
+    existingThinkingMove: guidedScaffold
+      ? guidedScaffold.thinkingMove
+      : previousActivation?.contractId !== contract.contractId
         ? previousActivation?.execution?.thinkingMove || null : null,
+    ...(guidedScaffold ? {
+      guidedConstructionStep: guidedScaffold.guidedConstructionStep,
+    } : {}),
   };
 
   const activation = activateInstructionalContract(
