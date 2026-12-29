@@ -38122,7 +38122,9 @@ Your only responsibility is to interpret the student's current answer as a possi
 
 Preserve all already-established navigation meaning from the prior request.
 
-You may resolve only semantic target references expressed by the student's current answer.
+You may resolve only the missing Frame component and semantic target references expressed by the student's current answer.
+
+If the prior requested target's component is unspecified, identify the Frame component explicitly indicated by the current answer. Use keyTopic, isAbout, mainIdeas, details, soWhat, or unspecified. If the prior component is already established, preserve it. Do not infer a component merely from ordinary subject-matter content.
 
 Use only these semantic references:
 - ordinal1
@@ -38149,9 +38151,9 @@ Do not:
 
 If the current answer clearly withdraws the navigation request and indicates that the student wants to stay at the original instructional location, return resolutionCancelled. Do not infer cancellation from uncertainty or a request to navigate to a different target.
 
-If the current answer clearly resolves the requested target, return resolutionObserved.
+If the current answer clearly supplies a missing component or target reference, return resolutionObserved, even if another reference remains unresolved.
 
-If it still does not uniquely resolve the target, return resolutionUnclear.
+If the current answer does not clearly supply any missing target information, return resolutionUnclear.
 
 evidenceText must be an exact excerpt from the student's current message.
 
@@ -38225,6 +38227,18 @@ Resolve only the missing navigation target reference or a clearly expressed canc
                   ],
                 },
 
+                component: {
+                  type: "string",
+                  enum: [
+                    "keyTopic",
+                    "isAbout",
+                    "mainIdeas",
+                    "details",
+                    "soWhat",
+                    "unspecified",
+                  ],
+                },
+                
                 mainIdeaReference: {
                   type:
                     "string",
@@ -38278,6 +38292,7 @@ Resolve only the missing navigation target reference or a clearly expressed canc
 
               required: [
                 "resolutionStatus",
+                "component",
                 "mainIdeaReference",
                 "detailReference",
                 "evidenceText",
@@ -38416,6 +38431,19 @@ Resolve only the missing navigation target reference or a clearly expressed canc
       };
     }
 
+    const priorComponent =
+      cleanText(
+        priorTarget?.component || "unspecified"
+      );
+
+    const resolvedComponent =
+      priorComponent === "unspecified" &&
+      ["keyTopic", "isAbout", "mainIdeas", "details", "soWhat"].includes(
+        parsed?.component
+      )
+        ? parsed.component
+        : priorComponent;
+    
     return {
       artifactType:
         "redirectInterpretation",
@@ -38436,9 +38464,7 @@ Resolve only the missing navigation target reference or a clearly expressed canc
 
       requestedTarget: {
         component:
-          priorTarget
-            ?.component ||
-          "unspecified",
+          resolvedComponent,
 
         mainIdeaReference:
           cleanText(
