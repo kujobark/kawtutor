@@ -38151,6 +38151,8 @@ Do not:
 
 If the current answer clearly withdraws the navigation request and indicates that the student wants to stay at the original instructional location, return resolutionCancelled. Do not infer cancellation from uncertainty or a request to navigate to a different target.
 
+Preserve explicit ordinal references already established in the prior request. Resolve ambiguous relative references only when the current answer identifies a more specific target. Do not reinterpret a number referring to an Essential Detail as a Main Idea number, or vice versa. If the student explicitly changes an already-established destination rather than answering the clarification, return resolutionUnclear; do not use the changed destination as missing target information.
+
 If the current answer clearly supplies a missing component or target reference, return resolutionObserved, even if another reference remains unresolved.
 
 If the current answer does not clearly supply any missing target information, return resolutionUnclear.
@@ -38443,6 +38445,61 @@ Resolve only the missing navigation target reference or a clearly expressed canc
       )
         ? parsed.component
         : priorComponent;
+
+        const partialTarget =
+      boundary?.validation?.resolvedTarget;
+
+    const knownParentIndex =
+      boundary?.validation?.validationStatus ===
+        "clarificationRequired" &&
+      boundary.validation.navigationAuthorized === false &&
+      resolvedComponent === "details" &&
+      partialTarget?.component === "details" &&
+      Number.isInteger(partialTarget.mainIdeaIndex)
+        ? partialTarget.mainIdeaIndex
+        : null;
+
+    function mergeClarificationReference(
+      prior,
+      observed,
+      establishedIndex = null
+    ) {
+      const previous =
+        cleanText(prior || "unspecified");
+
+      const next =
+        cleanText(observed || "unspecified");
+
+      // Preserve explicit ordinal meaning already expressed by the student.
+      if (
+        resolveRedirectOrdinalReference(previous) !== null
+      ) {
+        return previous;
+      }
+
+      // Reuse the parent already established by deterministic validation.
+      if (
+        Number.isInteger(establishedIndex) &&
+        establishedIndex >= 0 &&
+        establishedIndex < 5
+      ) {
+        return "ordinal" + (establishedIndex + 1);
+      }
+
+      // An unresolved relative reference may become a specific ordinal.
+      return [
+        "ordinal1",
+        "ordinal2",
+        "ordinal3",
+        "ordinal4",
+        "ordinal5",
+        "current",
+        "previous",
+        "other"
+      ].includes(next)
+        ? next
+        : previous;
+    }
     
     return {
       artifactType:
@@ -38462,33 +38519,24 @@ Resolve only the missing navigation target reference or a clearly expressed canc
           ?.redirectIntent ||
         "unspecified",
 
-      requestedTarget: {
+        requestedTarget: {
         component:
           resolvedComponent,
 
         mainIdeaReference:
-          cleanText(
-            parsed
-              ?.mainIdeaReference ||
-            "unspecified"
-          ) !== "unspecified"
-            ? parsed.mainIdeaReference
-            : priorTarget
-                ?.mainIdeaReference ||
-              "unspecified",
+          mergeClarificationReference(
+            priorTarget?.mainIdeaReference,
+            parsed?.mainIdeaReference,
+            knownParentIndex
+          ),
 
         detailReference:
-          cleanText(
-            parsed
-              ?.detailReference ||
-            "unspecified"
-          ) !== "unspecified"
-            ? parsed.detailReference
-            : priorTarget
-                ?.detailReference ||
-              "unspecified",
+          mergeClarificationReference(
+            priorTarget?.detailReference,
+            parsed?.detailReference
+          ),
       },
-
+      
       requestedOperation:
         priorInterpretation
           ?.requestedOperation ||
@@ -39100,7 +39148,15 @@ if (
         false,
 
       resolvedTarget:
-        null,
+        component === "details" &&
+        mainIdeaIndex >= 0 &&
+        mainIdeaIndex < mainIdeas.length
+          ? {
+              component: "details",
+              mainIdeaIndex,
+              detailIndex: null,
+            }
+          : null,
 
       validationEvidence: [
         "multipleDetailCandidates",
