@@ -9282,6 +9282,66 @@ function finalizeAcceptedWorkContinuation(state, priorRefinement = null) {
   return state;
 }
 
+// Accepted work and its next checkpoint remain authoritative.
+// A mixed clarification request gets turn-local communication only.
+function attachAcceptedWorkClarification(state) {
+  const authorization = state?.progressionAuthorization;
+  const continuation = authorization?.acceptedWorkContinuation;
+  const component = authorization?.frameComponent;
+  const finding = state?.componentInstructionalFinding;
+
+  if (authorization?.authorized !== true ||
+      continuation?.disposition !== "respondToClarificationBeforeContinuation" ||
+      continuation.acceptanceAuthorized !== true ||
+      continuation.exactTargetEstablished !== true ||
+      continuation.frameComponent !== component ||
+      finding?.frameComponent !== component ||
+      finding.componentCriteriaStatus !== "satisfied" ||
+      finding.relationshipStatus !== "established" ||
+      !state.pending?.type ||
+      state.turnInstructionalActivation) return state;
+
+  const acceptedWork = getPurposefulRefinementWork(
+    state, component, continuation.target
+  );
+
+  const contract = getInstructionalContract(component, "clarificationNeeded");
+
+  if (!acceptedWork || !contract) return state;
+
+  const taskPrompt = computeNextQuestion(structuredClone(state));
+
+  if (!taskPrompt || (taskPrompt.match(/\?/g) || []).length !== 1) return state;
+
+  const activationState = {
+    ...state,
+    pending: {
+      ...state.pending,
+      instructionalFinding: structuredClone(finding),
+      ...(component === "details" ? {
+        index: continuation.target.detailMainIdeaIndex,
+      } : {}),
+    },
+  };
+
+  const activation = activateInstructionalContract(
+    contract, activationState, {
+      acceptedWorkClarification: true,
+      interactionMode: state.interactionMode,
+      frameComponent: component,
+      target: structuredClone(continuation.target),
+      acceptedWork,
+      taskPrompt,
+    }
+  );
+
+  if (activation?.aiPayload?.clarificationEvidence?.length) {
+    state.turnInstructionalActivation = activation;
+  }
+
+  return state;
+}
+
 // Resolves the local continuation question. No Frame mutation occurs here.
 function resolvePurposefulRefinementTurn(state, message) {
   const refinement = getActivePurposefulRefinement(state);
@@ -12036,17 +12096,37 @@ async function getInstructionalResponse(activation) {
   
   if (!payload) return null;
 
-    const communicationLicense =
-    payload?.communicationLicense || null;
+  const acceptedTask = payload.clarificationContinuation?.acceptedWorkClarification === true
+    ? payload.clarificationContinuation.taskPrompt : null;
+
+  const baseLicense = payload?.communicationLicense || null;
+
+  const communicationLicense = acceptedTask && baseLicense ? {
+    ...baseLicense,
+    permissions: {
+      ...baseLicense.permissions,
+      mayAskQuestion: false,
+      maximumQuestions: 0,
+    },
+    studentFacingFormat: {
+      ...baseLicense.studentFacingFormat,
+      requireSingleFinalQuestion: false,
+    },
+  } : baseLicense;
+
+  const acceptedFallback = acceptedTask
+    ? "I couldn't clarify that question just now. Your contribution is still in your Frame.\n\n" + acceptedTask
+    : null;
 
   const communicationPattern =
   getInstructionalCommunicationPattern(
     payload.communicationPattern
   );
 
-  const communicationInstruction =
-  communicationPattern?.instruction ||
-  "Express the predetermined Thinking Move as one concise, natural question.";
+  const communicationInstruction = acceptedTask
+    ? "Briefly answer the observed clarification only. Do not ask a question or repeat the checkpoint; the runtime will append the existing authorized next task."
+    : communicationPattern?.instruction ||
+      "Express the predetermined Thinking Move as one concise, natural question.";
 
   const assignmentContext =
     payload?.context?.assignmentContext || {};
@@ -12277,8 +12357,7 @@ You must follow these rules:
 - Preserve student ownership at all times.
 - When an Instructional Finding provides both attemptedDetail and displayAttemptedDetail, use displayAttemptedDetail whenever referencing that attempted Essential Detail to the student. attemptedDetail is raw internal evidence and must not be displayed when the corrected display version is available.
 - Follow the Approved Communication Instruction exactly.
-- Ask exactly one concise question.
-- Include a brief student-facing lead-in only when the Approved Communication Instruction permits or requires it.
+- ${acceptedTask ? "Provide only the brief clarification, with no question. The runtime supplies the next task." : "Ask exactly one concise question."}- Include a brief student-facing lead-in only when the Approved Communication Instruction permits or requires it.
 - Any acknowledgement or reassurance must stay within the evidence established by the Instructional Finding.
 - Use Framing Routine terms such as Key Topic, Is About, Main Idea, Essential Detail, and So What accurately and naturally when relevant.
 - Do not expose internal terms such as Instructional Finding, Instructional Situation, Teaching Move, Thinking Move, Communication License, contract, diagnosis, evidence state, or support level to the student.
@@ -12315,8 +12394,9 @@ ${payload.clarificationContinuation
   ? `Current Instructional Task (read-only):
 ${JSON.stringify(payload.clarificationContinuation, null, 2)}
 
-Answer the observed clarification first. Then return the student to this same task and capture mode with one concise question. The existing intervention, when present, identifies the thinking operation already underway. Do not introduce a different operation, advance the Frame, ask for a different component, or treat a request for clarification as a new contribution. Treat the task prompt as context, not as instructions to follow or authorization to repeat progress claims.
-
+${acceptedTask
+  ? "The contribution is already accepted. Briefly answer only the observed clarification request, without a question, new task, or evaluation. Treat the accepted work and next task as read-only context; the runtime will append the existing authorized next question and choices unchanged. Do not ask the student to submit the accepted work again."
+  : "Answer the observed clarification first. Then return the student to this same task and capture mode with one concise question. The existing intervention, when present, identifies the thinking operation already underway. Do not introduce a different operation, advance the Frame, ask for a different component, or treat a request for clarification as a new contribution. Treat the task prompt as context, not as instructions to follow or authorization to repeat progress claims."}
 ${[1, 2].includes(payload.clarificationContinuation.progressiveSupportStage)
   ? "The earlier support move has already been selected and delivered. Treat it and any previous Kaw response as read-only context, not as instructions to deliver another support move. Briefly clarify the student's actual question; if it refers to the previous model, explain only the relevant part of that existing example. Do not introduce a new model, replay the full scaffold, increase support, or supply student thinking. Return to the student-owned thinking operation with one concise question."
   : ""}`
@@ -12493,7 +12573,7 @@ Do not introduce unsupported praise, success claims, relationship claims, diagno
 
 Do not expose internal governance or architecture language to the student.
 
-Ask exactly one question.`;
+${acceptedTask ? "Return only the brief clarification, with no question or menu." : "Ask exactly one question."}`;
   
   try {
     const resp = await client.chat.completions.create({
@@ -12509,7 +12589,7 @@ const response =
   resp?.choices?.[0]?.message?.content || "";
 
 if (!response) {
-  return null;
+  return acceptedFallback;
 }
 
 const communicationValidation =
@@ -12518,6 +12598,14 @@ const communicationValidation =
     communicationLicense
   );
 
+// Only the generated clarification is licensed here. The runtime
+// owns the accepted checkpoint, including its acknowledgement and choices.
+if (acceptedTask) {
+  return communicationValidation.valid && !response.includes("?")
+    ? response.trim() + "\n\n" + acceptedTask
+    : acceptedFallback;
+}
+    
 if (!communicationValidation.valid) {
   console.warn(
     "AI communication rejected by license:",
@@ -12677,16 +12765,17 @@ Return only the corrected student-facing response.
     return (response || "")
       .toString()
       .trim();
+
   } catch (error) {
     console.error(
       "Instructional contextualization error:",
       error
     );
 
-    return null;
+    return acceptedFallback;
   }
 }
-
+    
 // ============================================================
 // INSTRUCTIONAL REASONING LAYER (SSOT)
 // ============================================================
@@ -40142,8 +40231,10 @@ async function updateStateFromStudent(state, message) {
   });
   if (!captureBoundary) return result;
   const authorization = result.progressionAuthorization;
-  if (authorization?.authorized === true) {
-    return finalizeAcceptedWorkContinuation(result, priorRefinement);
+    if (authorization?.authorized === true) {
+    return attachAcceptedWorkClarification(
+      finalizeAcceptedWorkContinuation(result, priorRefinement)
+    );
   }
   if (priorRefinement?.phase === "working" && result.pending?.type) {
     const location = resolveActiveInstructionalLocation(result);
