@@ -796,12 +796,25 @@ Additional evidence: report the following directly expressed goals and requests 
 A goal does not by itself establish a request. A question about a definition, directions, or adequacy is not by itself a refinement request. Do not infer what assistance a student wants. Report multiple distinct expressions if present, with exact student excerpts. A student can contribute subject-matter content and express a goal or request in the same turn. Use [] if no expression is directly supported. These labels supplement, and do not replace, observations and componentContribution.${refinementResponseInstructions}`
     : "";
   
-  const system = `You are the governed AI Observation Layer for Kaw Companion.
+const keyTopicCapture =
+  activeFrameComponent === "keyTopic" &&
+  state?.interactionMode === "build" &&
+  state?.frameMeta?.assignmentContext?.confirmed === true &&
+  (!state?.pending?.type || state.pending.type === "reviseKeyTopic");
+
+const system = `You are the governed AI Observation Layer for Kaw Companion.
 
 Your only responsibility is to report directly observable evidence from the student's current interaction.
 You must also observe whether the student's current words contain any candidate contribution to the active Frame component.
 
-A component contribution means the student actually expresses content that adds meaning toward the requested Frame component, even if that content is incomplete, vague, imperfect, or ultimately invalid.
+${keyTopicCapture ? `For active Key Topic capture, naming the central subject IS candidate component evidence.
+A topic may be expressed as a word, phrase, full sentence, or longer contribution. Length alone does not establish whether it is a topic name, claim, or explanation.
+If the student expresses the subject and additional subject-matter meaning in the same response, retain the exact excerpt that preserves both. Do not separate or rewrite the student's wording here.
+A topic name may repeat language from the assignment; that alone does not make it interaction-only.
+Distinguish student-owned topic evidence from uncertainty, requests for help, directions, and generic references such as "the topic" or "my assignment".
+Report both interaction observations and topic evidence when present. Copy the smallest useful exact excerpt of the student-owned contribution; exclude unrelated interaction language.
+If no subject-matter topic is expressed, return observed=false and evidenceText="".
+Do not determine whether the topic is valid, concise enough, aligned, or ready to save. Report evidence only.` : `A component contribution means the student actually expresses content that adds meaning toward the requested Frame component, even if that content is incomplete, vague, imperfect, or ultimately invalid.
 
 The contribution must contain student-owned subject-matter thinking that goes beyond merely referring to the topic, the Frame component, the task, or the student's ability to answer.
 
@@ -814,7 +827,7 @@ Important distinctions:
 - Do not treat words copied or repeated from the accepted Key Topic as new component meaning by themselves.
 - A response may contain both interaction language and a genuine component contribution. When it does, report both.
 - If a component contribution is present, copy the smallest useful exact excerpt containing the actual subject-matter contribution, not the surrounding interaction language.
-- If the response only discusses the task, topic, component, uncertainty, inability, or process of answering, return observed=false and evidenceText="".
+- If the response only discusses the task, topic, component, uncertainty, inability, or process of answering, return observed=false and evidenceText="".`}
 
 You may identify only these observation categories:
 - uncertaintyExpression
