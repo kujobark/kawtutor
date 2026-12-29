@@ -42249,34 +42249,39 @@ if (
     s.pending?.type ===
     "strengthenCurrentTopicContext"
   ) {
-    const topicContextText =
-      String(msg || "").trim();
 
-    const keyTopicMatch =
-      topicContextText.match(
-        /(?:^|\s)(?:🔑\s*)?key\s*topic\s*:\s*(.*?)(?=\s+(?:🧩\s*)?is\s*about\s*:|$)/i
-      );
+      // Extract explicitly identified context in either order.
+    // Natural-language labels must begin a sentence; do not
+    // infer unlabeled content or choose between duplicate labels.
+    const topicContextText = cleanText(msg);
+    const labels = [...topicContextText.matchAll(
+      /(?:^|\s)(?:[🔑🧩💬]\s*)?(key\s*topic|is\s*about)\s*:|(?:^|(?<=[.!?])\s+)(?:(?:the|my)\s+)?(key\s+topic)\s+is(?=\s|$)|(?:^|(?<=[.!?])\s+)(?:the|my)\s+(?:text|frame)\s+(is\s+about)(?=\s|$)/giu
+    )];
 
-    const isAboutMatch =
-      topicContextText.match(
-        /(?:^|\s)(?:🧩\s*)?is\s*about\s*:\s*(.+)$/i
-      );
+    if (labels.length !== 2 || labels[0].index !== 0) {
+      return s;
+    }
+
+    const values = {};
+    for (let j = 0; j < labels.length; j++) {
+      const label = labels[j];
+      const kind = (label[1] || label[2] || label[3])
+        .toLowerCase().replace(/\s+/g, "");
+      const value = cleanText(topicContextText.slice(
+        label.index + label[0].length,
+        labels[j + 1]?.index ?? topicContextText.length
+      ));
+      if (!value || Object.hasOwn(values, kind)) {
+        return s;
+      }
+      values[kind] = value;
+    }
 
     const currentKeyTopic =
-      cleanText(
-        keyTopicMatch?.[1] || ""
-      )
-        .replace(/[.!?]$/, "");
+      cleanText(values.keytopic).replace(/[.!?]$/, "");
+    const currentIsAbout = cleanText(values.isabout);
 
-    const currentIsAbout =
-      cleanText(
-        isAboutMatch?.[1] || ""
-      );
-
-    if (
-      !currentKeyTopic ||
-      !currentIsAbout
-    ) {
+    if (!currentKeyTopic || !currentIsAbout) {
       return s;
     }
 
