@@ -45435,7 +45435,7 @@ IVL.benchmarks.isAbout.push(
 
   {
     id: "IA-006",
-    title: "Too Little Observable Evidence",
+    title: "Concise Whole-Topic Explanation",
 
     context: {
       keyTopic: "Photosynthesis"
@@ -45444,14 +45444,14 @@ IVL.benchmarks.isAbout.push(
     studentResponse: "Plants make food",
 
     expected: {
-      valid: false,
-      diagnosis: "insufficientObservableEvidence"
+      valid: true,
+      diagnosis: null
     }
   },
 
   {
     id: "IA-007",
-    title: "Short Fragment Related to Topic",
+    title: "Concise Whole-Topic Paraphrase",
 
     context: {
       keyTopic: "Climate Change"
@@ -45460,11 +45460,11 @@ IVL.benchmarks.isAbout.push(
     studentResponse: "Changing global temperatures",
 
     expected: {
-      valid: false,
-      diagnosis: "insufficientObservableEvidence"
+      valid: true,
+      diagnosis: null
     }
   },
-
+  
   {
     id: "IA-008",
     title: "Substantive Response Without Observable Topic Connection",
@@ -45602,8 +45602,10 @@ IVL.benchmarks.isAbout.push(
   },
 
 {
+
+  {
     id: "IA-016",
-    title: "Single Word Response",
+    title: "Broad Topic Word Without Whole-Topic Explanation",
 
     context: {
         keyTopic: "Renewable Energy"
@@ -45613,13 +45615,13 @@ IVL.benchmarks.isAbout.push(
 
     expected: {
         valid: false,
-        diagnosis: "insufficientObservableEvidence"
+        diagnosis: "relationshipUndetermined"
     }
 },
 
 {
     id: "IA-017",
-    title: "Very Short Fragment",
+    title: "Related Topic Word Without Explanation",
 
     context: {
         keyTopic: "Photosynthesis"
@@ -45629,7 +45631,7 @@ IVL.benchmarks.isAbout.push(
 
     expected: {
         valid: false,
-        diagnosis: "insufficientObservableEvidence"
+        diagnosis: "relationshipUndetermined"
     }
 },
 
@@ -45660,8 +45662,8 @@ IVL.benchmarks.isAbout.push(
     studentResponse: "I think renewable energy is awesome.",
 
     expected: {
-        valid: true,
-        diagnosis: null
+        valid: false,
+        diagnosis: "relationshipUndetermined"
     }
 },
 
