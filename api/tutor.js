@@ -45601,8 +45601,6 @@ IVL.benchmarks.isAbout.push(
     }
   },
 
-{
-
   {
     id: "IA-016",
     title: "Broad Topic Word Without Whole-Topic Explanation",
