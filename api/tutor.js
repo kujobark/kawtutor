@@ -3937,263 +3937,127 @@ function getActiveGuidedConstructionContext(
 //
 // ======================================================
 
-function buildGuidedConstructionInstructionalLocation(
-  state
-) {
+function buildGuidedConstructionInstructionalLocation(state) {
   const safeState =
-    state &&
-    typeof state === "object"
-      ? state
-      : {};
+    state && typeof state === "object" ? state : {};
 
   const pending =
-    safeState?.pending &&
-    typeof safeState.pending === "object"
+    safeState?.pending && typeof safeState.pending === "object"
       ? safeState.pending
       : null;
 
   const instructionalFinding =
     pending?.instructionalFinding &&
-    typeof pending
-      .instructionalFinding === "object"
+    typeof pending.instructionalFinding === "object"
       ? pending.instructionalFinding
       : safeState?.componentInstructionalFinding &&
-        typeof safeState
-          .componentInstructionalFinding ===
-          "object"
+        typeof safeState.componentInstructionalFinding === "object"
         ? safeState.componentInstructionalFinding
         : null;
 
   const findingEvidence =
     instructionalFinding?.evidence &&
-    typeof instructionalFinding
-      .evidence === "object"
+    typeof instructionalFinding.evidence === "object"
       ? instructionalFinding.evidence
       : {};
 
-  const rawStage =
-    cleanText(
-      getStage(safeState) || ""
+  const rawStage = cleanText(getStage(safeState) || "");
+
+  // A prepared re-entry has no prior instructional finding.
+  // Resolve its actual capture target before structural completeness.
+  const activeLocation = resolveActiveInstructionalLocation(safeState);
+
+  const activeCaptureLocation =
+    activeLocation.inScope &&
+    activeLocation.activity === "capture"
+      ? activeLocation
+      : null;
+
+  const frameComponent = cleanText(
+    instructionalFinding?.frameComponent ||
+    activeCaptureLocation?.frameComponent ||
+    getBaseStage(rawStage) ||
+    ""
+  );
+
+  const pendingType = cleanText(pending?.type || "");
+
+  const interactionMode = cleanText(
+    safeState?.interactionMode || "build"
+  );
+
+  const captureMode = cleanText(
+    pending?.captureMode ||
+    instructionalFinding?.captureMode ||
+    findingEvidence?.captureMode ||
+    activeCaptureLocation?.captureMode ||
+    ""
+  );
+
+  // Retain the original priority for governed evidence and explicit
+  // indices; use the active capture location as a fallback.
+  const firstInteger = (...values) =>
+    values.find(value => Number.isInteger(value)) ?? null;
+
+  let mainIdeaIndex = null;
+  let detailMainIdeaIndex = null;
+  let detailIndex = null;
+
+  if (frameComponent === "mainIdeas") {
+    mainIdeaIndex = firstInteger(
+      pending?.index,
+      findingEvidence?.revisionIndex,
+      activeCaptureLocation?.mainIdeaIndex
+    ) ?? getIdeaList(safeState).length;
+  }
+
+  if (frameComponent === "details") {
+    detailMainIdeaIndex = firstInteger(
+      pending?.index,
+      instructionalFinding?.currentMainIdeaIndex,
+      findingEvidence?.currentMainIdeaIndex,
+      activeCaptureLocation?.detailMainIdeaIndex
     );
 
-  const frameComponent =
-    cleanText(
-      instructionalFinding
-        ?.frameComponent ||
-      getBaseStage(rawStage) ||
-      ""
+    detailIndex = firstInteger(
+      pending?.detailIndex,
+      instructionalFinding?.currentDetailIndex,
+      findingEvidence?.currentDetailIndex,
+      activeCaptureLocation?.detailIndex
     );
 
-  const pendingType =
-    cleanText(
-      pending?.type || ""
-    );
-
-  const interactionMode =
-    cleanText(
-      safeState?.interactionMode ||
-      "build"
-    );
-
-  const captureMode =
-    cleanText(
-      pending?.captureMode ||
-      instructionalFinding
-        ?.captureMode ||
-      findingEvidence
-        ?.captureMode ||
-      ""
-    );
-
-  // --------------------------------------------------
-  // MAIN IDEA TARGET INDEX
-  //
-  // Revisions and Strengthen locations expose an index.
-  //
-  // Required / optional Main Idea collection may not
-  // store one directly in pending, so the next available
-  // Main Idea slot identifies the active target.
-  // --------------------------------------------------
-
-  let mainIdeaIndex =
-    null;
-
-  if (
-    frameComponent ===
-    "mainIdeas"
-  ) {
-    if (
-      Number.isInteger(
-        pending?.index
+    if (detailIndex === null && Number.isInteger(detailMainIdeaIndex)) {
+      const detailBucket = Array.isArray(
+        safeState?.frame?.details?.[detailMainIdeaIndex]
       )
-    ) {
-      mainIdeaIndex =
-        pending.index;
-    } else if (
-      Number.isInteger(
-        findingEvidence
-          ?.revisionIndex
-      )
-    ) {
-      mainIdeaIndex =
-        findingEvidence.revisionIndex;
-    } else {
-      mainIdeaIndex =
-        getIdeaList(
-          safeState
-        ).length;
+        ? safeState.frame.details[detailMainIdeaIndex]
+        : [];
+
+      detailIndex = detailBucket.length;
     }
   }
 
-  // --------------------------------------------------
-  // ESSENTIAL DETAIL LOCATION
-  //
-  // An Essential Detail requires two coordinates:
-  //
-  // • Main Idea index;
-  // • Detail index beneath that Main Idea.
-  //
-  // The pending object does not always retain both, but
-  // the governed instructional finding already records
-  // them during Essential Detail validation.
-  // --------------------------------------------------
-
-  let detailMainIdeaIndex =
-    null;
-
-  let detailIndex =
-    null;
-
-  if (
-    frameComponent ===
-    "details"
-  ) {
-    if (
-      Number.isInteger(
-        pending?.index
-      )
-    ) {
-      detailMainIdeaIndex =
-        pending.index;
-    } else if (
-      Number.isInteger(
-        instructionalFinding
-          ?.currentMainIdeaIndex
-      )
-    ) {
-      detailMainIdeaIndex =
-        instructionalFinding
-          .currentMainIdeaIndex;
-    } else if (
-      Number.isInteger(
-        findingEvidence
-          ?.currentMainIdeaIndex
-      )
-    ) {
-      detailMainIdeaIndex =
-        findingEvidence
-          .currentMainIdeaIndex;
-    }
-
-    if (
-      Number.isInteger(
-        pending?.detailIndex
-      )
-    ) {
-      detailIndex =
-        pending.detailIndex;
-    } else if (
-      Number.isInteger(
-        instructionalFinding
-          ?.currentDetailIndex
-      )
-    ) {
-      detailIndex =
-        instructionalFinding
-          .currentDetailIndex;
-    } else if (
-      Number.isInteger(
-        findingEvidence
-          ?.currentDetailIndex
-      )
-    ) {
-      detailIndex =
-        findingEvidence
-          .currentDetailIndex;
-    } else if (
-      Number.isInteger(
-        detailMainIdeaIndex
-      )
-    ) {
-      const detailBucket =
-        Array.isArray(
-          safeState?.frame
-            ?.details
-            ?.[detailMainIdeaIndex]
-        )
-          ? safeState.frame.details[
-              detailMainIdeaIndex
-            ]
-          : [];
-
-      detailIndex =
-        detailBucket.length;
-    }
-  }
-
-  const locationEstablished =
-    Boolean(
-      frameComponent &&
-      GUIDED_CONSTRUCTION_RULES
-        ?.[frameComponent]
-    );
+  const locationEstablished = Boolean(
+    frameComponent && GUIDED_CONSTRUCTION_RULES?.[frameComponent]
+  );
 
   return {
     locationEstablished,
-
-    interactionMode:
-      locationEstablished
-        ? interactionMode
-        : null,
-
-    frameComponent:
-      locationEstablished
-        ? frameComponent
-        : null,
-
-    rawStage:
-      locationEstablished
-        ? rawStage
-        : null,
-
-    pendingType:
-      locationEstablished
-        ? pendingType || null
-        : null,
-
-    captureMode:
-      locationEstablished
-        ? captureMode || null
-        : null,
-
+    interactionMode: locationEstablished ? interactionMode : null,
+    frameComponent: locationEstablished ? frameComponent : null,
+    rawStage: locationEstablished ? rawStage : null,
+    pendingType: locationEstablished ? pendingType || null : null,
+    captureMode: locationEstablished ? captureMode || null : null,
     mainIdeaIndex:
-      locationEstablished &&
-      frameComponent ===
-        "mainIdeas"
+      locationEstablished && frameComponent === "mainIdeas"
         ? mainIdeaIndex
         : null,
-
     detailMainIdeaIndex:
-      locationEstablished &&
-      frameComponent ===
-        "details"
+      locationEstablished && frameComponent === "details"
         ? detailMainIdeaIndex
         : null,
-
     detailIndex:
-      locationEstablished &&
-      frameComponent ===
-        "details"
+      locationEstablished && frameComponent === "details"
         ? detailIndex
         : null,
   };
