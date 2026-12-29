@@ -40325,10 +40325,19 @@ const sameGuidedConstructionLocation =
     sameCaptureMode
   );
 
+// So What confirmation and revision share a pending type, but
+// they represent different instructional activities.
+const sameSoWhatRevisionActivity =
+  currentPending?.type !== "confirmSoWhat" ||
+  replacementPending?.type !== "confirmSoWhat" ||
+  (currentPending.awaitingRevision === true) ===
+    (replacementPending.awaitingRevision === true);
+
 const sameExactLocation =
-  guidedConstructionActive
+  sameSoWhatRevisionActivity &&
+  (guidedConstructionActive
     ? sameGuidedConstructionLocation
-    : sameRawPendingLocation;
+    : sameRawPendingLocation);
 
   if (sameExactLocation) {
     return {
