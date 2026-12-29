@@ -33115,9 +33115,6 @@ function getKeyTopicFeedback() {
   );
 }
 
-  return null;
-}
-
 // Parse pattern: "X is about Y"
 function parseKeyTopicIsAbout(msg) {
   const m = cleanText(msg);
