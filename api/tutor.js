@@ -3829,7 +3829,7 @@ function getActiveGuidedConstructionContext(
       ? buildGuidedConstructionInstructionalLocation(
           safeState
         )
-      : null;;
+      : null;
 
   const frameComponent =
     cleanText(
