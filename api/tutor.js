@@ -33486,26 +33486,6 @@ async function resolveKeyTopicInterpretationConfirmation(state, message) {
   return true;
 }
 
-// Parse pattern: "X is about Y"
-function parseKeyTopicIsAbout(msg) {
-  const m = cleanText(msg);
-  const idx = m.toLowerCase().indexOf(" is about ");
-  if (idx < 0) return null;
-
-  const keyTopic = cleanText(m.slice(0, idx));
-  const isAbout = cleanText(m.slice(idx + " is about ".length));
-
-  if (!keyTopic || !isAbout) return null;
-  if (isBadKeyTopic(keyTopic)) return null;
-
-// Key Topic should clearly name the topic.
-// One-word topics are allowed if they are specific.
-const wc = keyTopic.split(/\s+/).filter(Boolean).length;
-if (wc > 6) return null;
-
-  return { keyTopic, isAbout };
-}
-
 // ---------------------
 // LANGUAGE HELPERS (LLM)
 // ---------------------
