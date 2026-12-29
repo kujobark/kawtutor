@@ -39897,6 +39897,94 @@ if (
   }
 }
 
+  // Preserve the native Strengthen continuation when the canonical
+  // target is the component already being strengthened. Its existing
+  // capture pathway hydrates a component-specific Frame, so only
+  // reuse it when that hydration will preserve the accepted Frame.
+  if (
+    !replacementPending &&
+    state?.interactionMode === "strengthen" &&
+    requestedOperation !== "addSupportingContent" &&
+    state?.strengthenContext?.targetComponent === component
+  ) {
+    const context = state.strengthenContext;
+    const frame = state.frame || {};
+    const ideas = getIdeaList(state);
+
+    const buckets =
+      Array.isArray(frame.details)
+        ? frame.details
+        : [];
+
+    const sameTopicContext =
+      cleanText(frame.keyTopic) === cleanText(context.keyTopic) &&
+      cleanText(frame.isAbout) === cleanText(context.isAbout);
+
+    let nativeType = null;
+
+    if (sameTopicContext) {
+      if (
+        component === "mainIdeas" &&
+        target.mainIdeaIndex === 0 &&
+        ideas.length === 1 &&
+        cleanText(ideas[0]) === cleanText(context.currentMainIdea) &&
+        buckets.every(
+          bucket => Array.isArray(bucket) && bucket.length === 0
+        )
+      ) {
+        nativeType = "strengthenCurrentMainIdea";
+
+      } else if (
+        component === "details" &&
+        target.mainIdeaIndex === 0 &&
+        target.detailIndex === 0 &&
+        ideas.length === 1 &&
+        cleanText(ideas[0]) === cleanText(context.supportingMainIdea) &&
+        buckets.length === 1 &&
+        buckets[0]?.length === 1 &&
+        cleanText(buckets[0][0]) ===
+          cleanText(context.currentEssentialDetail)
+      ) {
+        nativeType = "strengthenCurrentEssentialDetail";
+
+      } else if (
+        component === "soWhat" &&
+        cleanText(frame.soWhat) === cleanText(context.currentSoWhat) &&
+        Array.isArray(context.mainIdeas) &&
+        ideas.length === context.mainIdeas.length &&
+        ideas.every(
+          (idea, index) =>
+            cleanText(idea) === cleanText(context.mainIdeas[index])
+        ) &&
+        buckets.every(
+          bucket => Array.isArray(bucket) && bucket.length === 0
+        )
+      ) {
+        nativeType = "strengthenCurrentSoWhat";
+      }
+    }
+
+    if (nativeType) {
+      replacementPending = {
+        type: nativeType,
+        captureMode: "strengthen",
+      };
+
+      // Native Strengthen capture may represent its fixed location
+      // without explicit indices, or with indices during refinement.
+      if (state.pending?.type === nativeType) {
+        if (Number.isInteger(state.pending.index)) {
+          replacementPending.index = state.pending.index;
+        }
+
+        if (Number.isInteger(state.pending.detailIndex)) {
+          replacementPending.detailIndex =
+            state.pending.detailIndex;
+        }
+      }
+    }
+  }
+
   // --------------------------------------------------
   // IS ABOUT REVISION
   // --------------------------------------------------
