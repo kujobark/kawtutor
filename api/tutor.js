@@ -33310,6 +33310,181 @@ Return only the required JSON object.`;
   }
 }
 
+// ------------------------------------------------------
+// KEY TOPIC — TENTATIVE INTERPRETATION CHECKPOINT
+// ------------------------------------------------------
+// A proposed interpretation belongs to the active assignment
+// and remains outside the canonical Frame until confirmed.
+
+function getPendingKeyTopicInterpretation(state) {
+  const pending = state?.pending;
+  const assignment = state?.frameMeta?.assignmentContext;
+
+  if (pending?.type !== "confirmKeyTopicInterpretation" ||
+      state?.interactionMode !== "build" ||
+      assignment?.confirmed !== true ||
+      !cleanText(assignment.raw) ||
+      !state?.frame ||
+      cleanText(state.frame.keyTopic) ||
+      cleanText(state.frame.isAbout) ||
+      pending.assignmentRaw !== cleanText(assignment.raw) ||
+      pending.assignmentUnderstanding !==
+        cleanText(assignment.understanding || assignment.raw)) {
+    return null;
+  }
+
+  const stored = pending.interpretation;
+  const originalStudentInteraction =
+    cleanText(pending.originalStudentInteraction);
+  const observedContribution =
+    cleanText(stored?.observedContribution);
+
+  if (stored?.status !== "interpreted" ||
+      !originalStudentInteraction ||
+      !observedContribution ||
+      !originalStudentInteraction.toLowerCase().includes(
+        observedContribution.toLowerCase()
+      )) {
+    return null;
+  }
+
+  const interpretation = sanitizeKeyTopicInterpretation(
+    stored, observedContribution
+  );
+
+  if (interpretation.status !== "interpreted" ||
+      !["topicRestatement", "topicAndExplanation"].includes(interpretation.form) ||
+      interpretation.proposedKeyTopic.includes("?") ||
+      interpretation.isAboutEvidenceText.includes("?")) {
+    return null;
+  }
+
+  return { ...interpretation, originalStudentInteraction };
+}
+
+function getKeyTopicInterpretationQuestion(state) {
+  const interpretation = getPendingKeyTopicInterpretation(state);
+  if (!interpretation) return getKeyTopicFeedback();
+
+  const combined = interpretation.form === "topicAndExplanation";
+
+  return (
+    (combined
+      ? "It sounds like you've expressed both parts of your Frame thinking."
+      : "It sounds like this is the topic you're exploring.") +
+    "\n\n🧩 Key Topic: " + interpretation.proposedKeyTopic +
+    (combined
+      ? "\n💬 Is About: " + interpretation.isAboutEvidenceText
+      : "") +
+    "\n\nDoes this accurately capture your thinking?" +
+    "\n\n1) Yes — That's what I mean." +
+    "\n2) No — I'd like to clarify."
+  );
+}
+
+// Resolve only the student's response to an active, tentative
+// Key Topic interpretation. Confirmation is not new content.
+async function resolveKeyTopicInterpretationConfirmation(state, message) {
+  if (state?.pending?.type !== "confirmKeyTopicInterpretation") {
+    return false;
+  }
+
+  const text = cleanText(message);
+  const interpretation = getPendingKeyTopicInterpretation(state);
+
+  const returnToTopic = feedback => {
+    state.pending = {
+      type: "reviseKeyTopic",
+      feedback,
+    };
+  };
+
+  if (!interpretation) {
+    if (cleanText(state?.frame?.keyTopic) ||
+        state?.interactionMode !== "build") {
+      state.pending = null;
+    } else {
+      returnToTopic(getKeyTopicFeedback());
+    }
+    return true;
+  }
+
+  if (isAffirmative(text)) {
+    state.frame.keyTopic =
+      cleanFrameText(interpretation.proposedKeyTopic).replace(/[.!?]$/, "");
+
+    state.pending = null;
+
+    if (interpretation.form === "topicAndExplanation") {
+      const explanation = interpretation.isAboutEvidenceText;
+
+      // The explanation was observed on the prior turn and
+      // confirmed here. Preserve both pieces of provenance.
+      const confirmedEvidenceReport = {
+        ...buildEmptyObservationReport(
+          interpretation.originalStudentInteraction,
+          "confirmedFoundationalInterpretation"
+        ),
+        componentContribution: {
+          observed: true,
+          evidenceText: explanation,
+        },
+        confirmationInteraction: text,
+      };
+
+      state.observationReport = confirmedEvidenceReport;
+
+      const evidenceState = buildEvidenceState(
+        state, explanation, confirmedEvidenceReport
+      );
+
+      const assessment = buildInstructionalAssessment(evidenceState);
+
+      assessment.interactionInstructionalFinding =
+        buildInteractionInstructionalFinding(evidenceState, assessment);
+
+      state.instructionalAssessment = assessment;
+
+      // Existing Is About assessment and progression own acceptance.
+      await applyIsAboutCapture(state, explanation);
+    }
+
+    return true;
+  }
+
+  if (isNegative(text) || text === "2") {
+    returnToTopic(
+      "Thanks for clarifying. What would you like your Key Topic to be?"
+    );
+    return true;
+  }
+
+  const report = state.observationReport;
+  const contribution = cleanText(report?.componentContribution?.evidenceText);
+
+  // A replacement contribution is not consent. Release the
+  // old proposal so the normal Key Topic intake can assess it.
+  if (cleanText(report?.studentInteraction) === text &&
+      report?.componentContribution?.observed === true &&
+      contribution &&
+      text.toLowerCase().includes(contribution.toLowerCase())) {
+    returnToTopic(getKeyTopicFeedback());
+    return false;
+  }
+
+  // An unclear answer does not authorize capture. Allow one
+  // clarification, then return to a fresh topic response.
+  if (state.pending.confirmationClarificationCount === 1) {
+    returnToTopic(
+      "I haven't saved that interpretation. What would you like your Key Topic to be?"
+    );
+  } else {
+    state.pending.confirmationClarificationCount = 1;
+  }
+
+  return true;
+}
+
 // Parse pattern: "X is about Y"
 function parseKeyTopicIsAbout(msg) {
   const m = cleanText(msg);
@@ -36978,6 +37153,10 @@ if (
     `Would you like to continue in ${candNative}?\n\n` +
     `Reply yes or no.`
   );
+}
+
+  if (s.pending?.type === "confirmKeyTopicInterpretation") {
+  return getKeyTopicInterpretationQuestion(s);
 }
 
  if (s.pending?.type === "reviseKeyTopic") {
