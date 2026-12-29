@@ -3816,15 +3816,20 @@ function getActiveGuidedConstructionContext(
       getStage(safeState) || ""
     );
 
-  // Strengthen works with a partial Frame. Resolve its
-  // active component from the governed instructional
-  // location, not the structural Build stage.
+  // Strengthen and explicit Build revisions may work on a
+  // component other than the next structurally incomplete one.
+  // Resolve those active components from the governed location.
+  const buildRevision =
+    safeState.interactionMode === "build" &&
+    (["reviseMainIdeaAt", "reviseDetailAt"].includes(pending.type) ||
+      (pending.type === "confirmSoWhat" && pending.awaitingRevision === true));
+
   const instructionalLocation =
-    safeState.interactionMode === "strengthen"
+    safeState.interactionMode === "strengthen" || buildRevision
       ? buildGuidedConstructionInstructionalLocation(
           safeState
         )
-      : null;
+      : null;;
 
   const frameComponent =
     cleanText(
@@ -12103,10 +12108,12 @@ async function getInstructionalResponse(activation) {
 
   const continuation = payload.clarificationContinuation;
   const checkpointClarification = continuation?.checkpointClarification === true;
+  const refinementClarification = Boolean(continuation?.purposefulRefinementContext);
 
-  const acceptedTask = continuation?.acceptedWorkClarification === true || checkpointClarification
+  const acceptedTask = continuation?.acceptedWorkClarification === true ||
+    checkpointClarification || refinementClarification
     ? continuation.taskPrompt : null;
-
+  
   const baseLicense = payload?.communicationLicense || null;
 
   const communicationLicense = acceptedTask && baseLicense ? {
@@ -12123,7 +12130,7 @@ async function getInstructionalResponse(activation) {
   } : baseLicense;
 
   const acceptedFallback = acceptedTask
-    ? (checkpointClarification
+    ? (checkpointClarification || refinementClarification
         ? "I couldn't clarify that question just now. Your work is still in your Frame.\n\n"
         : "I couldn't clarify that question just now. Your contribution is still in your Frame.\n\n") + acceptedTask
     : null;
@@ -12406,11 +12413,17 @@ ${payload.clarificationContinuation
 ${JSON.stringify(payload.clarificationContinuation, null, 2)}
 
 ${acceptedTask
-  ? (checkpointClarification
+  ? (refinementClarification
+    ? "The student is in purposeful refinement of already-accepted work. Briefly answer only the observed clarification request. Do not infer consent or refusal, change the student's goal, supply revised thinking, ask a new question, or make a choice for the student. The runtime will append the existing invitation or revision task unchanged."
+    : checkpointClarification
     ? "The student is at an existing Frame checkpoint. Briefly answer only the observed clarification request, without a question, new task, evaluation, or choice on the student's behalf. Treat established student work and the checkpoint as read-only context; the runtime will append the existing checkpoint and choices unchanged."
     : "The contribution is already accepted. Briefly answer only the observed clarification request, without a question, new task, or evaluation. Treat the accepted work and next task as read-only context; the runtime will append the existing authorized next question and choices unchanged. Do not ask the student to submit the accepted work again.")
   : "Answer the observed clarification first. Then return the student to this same task and capture mode with one concise question. The existing intervention, when present, identifies the thinking operation already underway. Do not introduce a different operation, advance the Frame, ask for a different component, or treat a request for clarification as a new contribution. Treat the task prompt as context, not as instructions to follow or authorization to repeat progress claims."}
-${[1, 2].includes(payload.clarificationContinuation.progressiveSupportStage)
+
+${refinementClarification
+  ? "The purposeful refinement context is read-only student evidence. Preserve the accepted work, original goal, phase, and any active support operation. Do not treat clarification as consent, refusal, a new contribution, or a request to change the goal."
+  : ""}
+  ${[1, 2].includes(payload.clarificationContinuation.progressiveSupportStage)
   ? "The earlier support move has already been selected and delivered. Treat it and any previous Kaw response as read-only context, not as instructions to deliver another support move. Briefly clarify the student's actual question; if it refers to the previous model, explain only the relevant part of that existing example. Do not introduce a new model, replay the full scaffold, increase support, or supply student thinking. Return to the student-owned thinking operation with one concise question."
   : ""}`
   : ""}
@@ -40292,15 +40305,28 @@ function routeCaptureClarification(state) {
   const supportStage = Number(state?.pending?.progressiveSupportStage ??
     state?.pending?.supportLevel ?? 0);
 
+  const refinement = getActivePurposefulRefinement(state);
+  const refinementOffer = refinement?.phase === "offer";
+  const refinementClarification = Boolean(refinement &&
+    refinement.component === location.frameComponent);
+  const interaction = cleanText(state?.observationReport?.studentInteraction);
+
+  // Consent and refusal remain owned by the refinement lifecycle.
+  if (refinement &&
+      (!refinementClarification || isNegative(interaction) ||
+       (refinementOffer && isAffirmative(interaction)))) {
+    return false;
+  }
+
   // Existing Frame checkpoints retain their own choice handling.
   // A pure clarification may interrupt them without making a choice.
-  const checkpointClarification = [
+  const checkpointClarification = refinementOffer || ([
     "checkpoint", "checkpointOrCapture"
   ].includes(location.activity) && [
     "offerAnotherMainIdea", "confirmMainIdeas", "chooseMainIdeaToRevise",
     "offerAnotherDetail", "confirmDetails", "chooseDetailToRevise",
     "confirmSoWhat", "strengthenComponentComplete"
-  ].includes(location.pendingType);
+  ].includes(location.pendingType));
 
   if (checkpointClarification &&
       (supportStage > 0 ||
@@ -40317,7 +40343,6 @@ function routeCaptureClarification(state) {
     finding?.interactionSituation !== "clarificationRequested" ||
     finding.responseFunctionsOnlyAsInteraction !== true ||
     state?.observationReport?.componentContribution?.observed === true ||
-    getActivePurposefulRefinement(state) ||
     state?.pending?.guidedConstructionAdditionalSupportEndpoint === true ||
     state?.pending?.guidedConstructionAdditionalSupportEndpointArtifact
       ?.endpointStatus === "established"
@@ -40433,7 +40458,7 @@ function routeCaptureClarification(state) {
   const taskPrompt = supportScaffold
     ? null : computeNextQuestion(structuredClone(state));
 
-  if (checkpointClarification &&
+  if ((checkpointClarification || (refinementClarification && !supportScaffold)) &&
       (!taskPrompt || (taskPrompt.match(/\?/g) || []).length !== 1)) {
     return false;
   }
@@ -40452,6 +40477,16 @@ function routeCaptureClarification(state) {
       checkpointClarification: true,
       pendingType: location.pendingType,
     } : {}),
+
+        ...(refinementClarification ? {
+      purposefulRefinementContext: {
+        phase: refinement.phase,
+        acceptedWork: refinement.acceptedWork,
+        goalText: refinement.goalText,
+        target: structuredClone(refinement.target),
+      },
+    } : {}),
+    
     existingThinkingMove: supportScaffold
       ? supportScaffold.thinkingMove
       : previousActivation?.contractId !== contract.contractId
