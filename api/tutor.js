@@ -35854,7 +35854,6 @@ if (
           ? cleanText(navigationBoundary.resumePrompt)
           : "",
     };
-    };
   }
 }
     
