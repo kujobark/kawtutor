@@ -40768,6 +40768,32 @@ function finishRedirectClarification(state, boundary, status) {
   return state;
 }
 
+// Only movement to a more specific validated clarification task
+// counts as progress. There are three finite clarification levels.
+function getRedirectClarificationResolutionLevel(interpretation, validation) {
+  if (
+    validation?.validationStatus !== "clarificationRequired" ||
+    validation.navigationAuthorized !== false
+  ) {
+    return 0;
+  }
+
+  const component =
+    interpretation?.requestedTarget?.component;
+
+  if (
+    component === "details" &&
+    validation.resolvedTarget?.component === "details" &&
+    Number.isInteger(validation.resolvedTarget.mainIdeaIndex)
+  ) {
+    return 2;
+  }
+
+  return ["mainIdeas", "details"].includes(component)
+    ? 1
+    : 0;
+}
+
 async function executeStudentRuntime(state, message, onCaptureBoundary) {
   const msg = cleanText(message);
   const s = structuredClone(state);
@@ -40935,10 +40961,33 @@ async function executeStudentRuntime(state, message, onCaptureBoundary) {
       return s;
     }
 
-    // One follow-up clarification is permitted.
-    // A second unresolved answer closes navigation
-    // without consuming the answer as component evidence.
+    const priorResolutionLevel =
+      getRedirectClarificationResolutionLevel(
+        activeRedirectNavigationBoundary.interpretation,
+        activeRedirectNavigationBoundary.validation
+      );
+
+    const currentResolutionLevel =
+      getRedirectClarificationResolutionLevel(
+        clarificationInterpretation,
+        clarificationValidation
+      );
+
+    const retainCurrentResolution =
+      clarificationValidation?.validationStatus ===
+        "clarificationRequired" &&
+      clarificationInterpretation?.interpretationStatus ===
+        "redirectObserved" &&
+      currentResolutionLevel >= priorResolutionLevel;
+
+    const clarificationMadeProgress =
+      retainCurrentResolution &&
+      currentResolutionLevel > priorResolutionLevel;
+
+    // A genuine advance permits clarification of the next missing
+    // target reference. Only consecutive no-progress turns exhaust it.
     if (
+      !clarificationMadeProgress &&
       activeRedirectNavigationBoundary.clarificationCount === 1
     ) {
       return finishRedirectClarification(
@@ -40948,17 +40997,11 @@ async function executeStudentRuntime(state, message, onCaptureBoundary) {
       );
     }
 
-    const retainCurrentResolution =
-      clarificationValidation?.validationStatus ===
-        "clarificationRequired" &&
-      ["redirectObserved", "redirectPossiblyObserved"].includes(
-        clarificationInterpretation?.interpretationStatus
-      );
-
     s.redirectNavigationBoundary = {
       ...activeRedirectNavigationBoundary,
 
-      clarificationCount: 1,
+      clarificationCount:
+        clarificationMadeProgress ? 0 : 1,
 
       interpretation: structuredClone(
         retainCurrentResolution
