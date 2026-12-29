@@ -13619,164 +13619,71 @@ const confidence =
   }
 }
 
-
 // ------------------------------------------------------
 // GOVERNED IS ABOUT VALIDATION
 //
-// Runs deterministic validation first.
-//
-// Semantic evidence is requested only when deterministic
-// evidence explicitly identifies a semantic inference gap.
-//
-// JavaScript owns the final instructional decision.
+// Deterministic screening establishes observable evidence.
+// Substantive responses require whole-topic semantic evidence;
+// word overlap and length alone cannot authorize acceptance.
+// JavaScript retains authority over validation and progression.
 // ------------------------------------------------------
 
 async function validateIsAboutResponseGoverned(
   response,
   keyTopic = ""
 ) {
-  // --------------------------------------------------
-  // STEP 1 — DETERMINISTIC VALIDATION
-  //
-  // Observable instructional evidence is evaluated
-  // before semantic evidence may be requested.
-  // --------------------------------------------------
-
   const deterministicResult =
-    validateIsAboutResponse(
-      response,
-      keyTopic
-    );
+    validateIsAboutResponse(response, keyTopic);
 
-  // --------------------------------------------------
-  // STEP 2 — SEMANTIC EVIDENCE GATE
-  //
-  // Semantic evidence is permitted only when the
-  // deterministic analyzer explicitly identifies a
-  // semantic inference gap.
-  // --------------------------------------------------
-
+  // All substantive responses require semantic evidence.
+  // Preserve existing eligibility for shorter responses until
+  // the length criteria are reviewed separately.
   const requiresSemanticEvidence =
-    deterministicResult
-      ?.relationshipEvidence
-      ?.requiresSemanticInference ===
-    true;
-
-  // --------------------------------------------------
-  // STEP 3 — DETERMINISTIC FINAL RESULT
-  //
-  // When no semantic inference is required, the
-  // deterministic result remains authoritative.
-  // --------------------------------------------------
+    deterministicResult.componentEvidenceLevel === "substantive" ||
+    deterministicResult.relationshipEvidence?.requiresSemanticInference === true;
 
   if (!requiresSemanticEvidence) {
     return {
       ...deterministicResult,
-
-      validationSource:
-        "deterministic",
+      validationSource: "deterministic",
     };
   }
-
-  // --------------------------------------------------
-  // STEP 4 — BOUNDED SEMANTIC EVIDENCE
-  //
-  // AI supplies semantic evidence only.
-  // It does not validate, save, or advance student work.
-  // --------------------------------------------------
 
   const semanticEvidence =
-    await getIsAboutSemanticEvidence(
-      response,
-      keyTopic
-    );
-
-  // --------------------------------------------------
-  // STEP 5 — JAVASCRIPT GOVERNANCE DECISION
-  //
-  // JavaScript applies the instructional criteria to the
-  // bounded semantic evidence and retains final authority.
-  // --------------------------------------------------
+    await getIsAboutSemanticEvidence(response, keyTopic);
 
   const relationshipEstablished =
-    semanticEvidence
-      .semanticEquivalent === true &&
-
-    semanticEvidence
-      .confidence >= 0.9;
-
-  // --------------------------------------------------
-  // STEP 6 — GOVERNED ACCEPTANCE
-  // --------------------------------------------------
-
-  if (relationshipEstablished) {
-    return {
-      valid:
-        true,
-
-      componentEvidenceLevel:
-        "substantive",
-
-      componentCriteriaStatus:
-        "satisfied",
-
-      relationshipStatus:
-        "established",
-
-      diagnosis:
-        null,
-
-      relationshipEvidence: {
-        ...deterministicResult
-          .relationshipEvidence,
-
-        semanticEquivalent:
-          true,
-
-        semanticConfidence:
-          semanticEvidence.confidence,
-
-        semanticEvidenceSource:
-          semanticEvidence.source,
-
-        readerInferenceRequired:
-          false,
-      },
-
-      validationSource:
-        "deterministicWithSemanticEvidence",
-    };
-  }
-
-  // --------------------------------------------------
-  // STEP 7 — GOVERNED NON-ACCEPTANCE
-  //
-  // Preserve the deterministic instructional conclusion
-  // while attaching the bounded semantic evidence.
-  // --------------------------------------------------
+    semanticEvidence?.semanticEquivalent === true &&
+    Number.isFinite(semanticEvidence.confidence) &&
+    semanticEvidence.confidence >= 0.9 &&
+    semanticEvidence.confidence <= 1;
 
   return {
     ...deterministicResult,
-
+    valid: relationshipEstablished,
+    componentEvidenceLevel: relationshipEstablished
+      ? "substantive"
+      : deterministicResult.componentEvidenceLevel,
+    componentCriteriaStatus: relationshipEstablished
+      ? "satisfied"
+      : "partiallySatisfied",
+    relationshipStatus: relationshipEstablished
+      ? "established"
+      : "undetermined",
+    diagnosis: relationshipEstablished
+      ? null
+      : deterministicResult.valid
+        ? "relationshipUndetermined"
+        : deterministicResult.diagnosis,
     relationshipEvidence: {
-      ...deterministicResult
-        .relationshipEvidence,
-
-      semanticEquivalent:
-        semanticEvidence
-          .semanticEquivalent,
-
-      semanticConfidence:
-        semanticEvidence
-          .confidence,
-
-      semanticEvidenceSource:
-        semanticEvidence
-          .source,
+      ...deterministicResult.relationshipEvidence,
+      requiresSemanticInference: true,
+      semanticEquivalent: semanticEvidence?.semanticEquivalent === true,
+      semanticConfidence: semanticEvidence?.confidence ?? 0,
+      semanticEvidenceSource: semanticEvidence?.source || "semanticEvidenceUnavailable",
+      readerInferenceRequired: !relationshipEstablished,
     },
-
-    validationSource:
-      "deterministicWithSemanticEvidence",
+    validationSource: "deterministicWithSemanticEvidence",
   };
 }
 
