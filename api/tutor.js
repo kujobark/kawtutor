@@ -12101,8 +12101,11 @@ async function getInstructionalResponse(activation) {
   
   if (!payload) return null;
 
-  const acceptedTask = payload.clarificationContinuation?.acceptedWorkClarification === true
-    ? payload.clarificationContinuation.taskPrompt : null;
+  const continuation = payload.clarificationContinuation;
+  const checkpointClarification = continuation?.checkpointClarification === true;
+
+  const acceptedTask = continuation?.acceptedWorkClarification === true || checkpointClarification
+    ? continuation.taskPrompt : null;
 
   const baseLicense = payload?.communicationLicense || null;
 
@@ -12120,7 +12123,9 @@ async function getInstructionalResponse(activation) {
   } : baseLicense;
 
   const acceptedFallback = acceptedTask
-    ? "I couldn't clarify that question just now. Your contribution is still in your Frame.\n\n" + acceptedTask
+    ? (checkpointClarification
+        ? "I couldn't clarify that question just now. Your work is still in your Frame.\n\n"
+        : "I couldn't clarify that question just now. Your contribution is still in your Frame.\n\n") + acceptedTask
     : null;
 
   const communicationPattern =
@@ -12401,7 +12406,9 @@ ${payload.clarificationContinuation
 ${JSON.stringify(payload.clarificationContinuation, null, 2)}
 
 ${acceptedTask
-  ? "The contribution is already accepted. Briefly answer only the observed clarification request, without a question, new task, or evaluation. Treat the accepted work and next task as read-only context; the runtime will append the existing authorized next question and choices unchanged. Do not ask the student to submit the accepted work again."
+  ? (checkpointClarification
+    ? "The student is at an existing Frame checkpoint. Briefly answer only the observed clarification request, without a question, new task, evaluation, or choice on the student's behalf. Treat established student work and the checkpoint as read-only context; the runtime will append the existing checkpoint and choices unchanged."
+    : "The contribution is already accepted. Briefly answer only the observed clarification request, without a question, new task, or evaluation. Treat the accepted work and next task as read-only context; the runtime will append the existing authorized next question and choices unchanged. Do not ask the student to submit the accepted work again.")
   : "Answer the observed clarification first. Then return the student to this same task and capture mode with one concise question. The existing intervention, when present, identifies the thinking operation already underway. Do not introduce a different operation, advance the Frame, ask for a different component, or treat a request for clarification as a new contribution. Treat the task prompt as context, not as instructions to follow or authorization to repeat progress claims."}
 ${[1, 2].includes(payload.clarificationContinuation.progressiveSupportStage)
   ? "The earlier support move has already been selected and delivered. Treat it and any previous Kaw response as read-only context, not as instructions to deliver another support move. Briefly clarify the student's actual question; if it refers to the previous model, explain only the relevant part of that existing example. Do not introduce a new model, replay the full scaffold, increase support, or supply student thinking. Return to the student-owned thinking operation with one concise question."
@@ -40285,9 +40292,25 @@ function routeCaptureClarification(state) {
   const supportStage = Number(state?.pending?.progressiveSupportStage ??
     state?.pending?.supportLevel ?? 0);
 
+  // Existing Frame checkpoints retain their own choice handling.
+  // A pure clarification may interrupt them without making a choice.
+  const checkpointClarification = [
+    "checkpoint", "checkpointOrCapture"
+  ].includes(location.activity) && [
+    "offerAnotherMainIdea", "confirmMainIdeas", "chooseMainIdeaToRevise",
+    "offerAnotherDetail", "confirmDetails", "chooseDetailToRevise",
+    "confirmSoWhat", "strengthenComponentComplete"
+  ].includes(location.pendingType);
+
+  if (checkpointClarification &&
+      (supportStage > 0 ||
+       /^\d+$/.test(cleanText(state?.observationReport?.studentInteraction)))) {
+    return false;
+  }
+
   if (
     !location.inScope ||
-    location.activity !== "capture" ||
+    (location.activity !== "capture" && !checkpointClarification) ||
     !["mainIdeas", "details", "soWhat"].includes(location.frameComponent) ||
     situation?.instructionalSituation !== "clarificationNeeded" ||
     situation.frameComponent !== location.frameComponent ||
@@ -40407,6 +40430,14 @@ function routeCaptureClarification(state) {
     }
   }
 
+  const taskPrompt = supportScaffold
+    ? null : computeNextQuestion(structuredClone(state));
+
+  if (checkpointClarification &&
+      (!taskPrompt || (taskPrompt.match(/\?/g) || []).length !== 1)) {
+    return false;
+  }
+  
   const previousActivation = state?.pending?.instructionalActivation;
   const continuation = {
     interactionMode: location.interactionMode,
@@ -40416,8 +40447,11 @@ function routeCaptureClarification(state) {
     detailMainIdeaIndex: location.detailMainIdeaIndex,
     detailIndex: location.detailIndex,
 
-    taskPrompt: supportScaffold
-      ? null : computeNextQuestion(structuredClone(state)),
+    taskPrompt,
+    ...(checkpointClarification ? {
+      checkpointClarification: true,
+      pendingType: location.pendingType,
+    } : {}),
     existingThinkingMove: supportScaffold
       ? supportScaffold.thinkingMove
       : previousActivation?.contractId !== contract.contractId
