@@ -33105,16 +33105,15 @@ function isBadKeyTopic(keyTopic) {
   return false;
 }
 
-function getKeyTopicFeedback(input) {
-  const text = cleanText(input);
+// Called only after Key Topic capture requires revision.
+function getKeyTopicFeedback() {
   const support = getComponentConversation("keyTopic");
 
-  if (!text || isBadKeyTopic(text)) {
-    return (
-      support.revisePrompt ||
-      "That’s a good start, but your Key Topic should name the topic clearly."
-    );
-  }
+  return (
+    support.revisePrompt ||
+    "Your Key Topic should clearly name the topic. What main topic are you exploring?"
+  );
+}
 
   return null;
 }
@@ -43659,8 +43658,7 @@ return s;
 s.pending = {
   type: "reviseKeyTopic",
   feedback:
-    getKeyTopicFeedback(cleaned),
-};
+    getKeyTopicFeedback(),};
 
 return s;
 }
