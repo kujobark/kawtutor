@@ -19014,10 +19014,10 @@ async function runIsAboutSelfTests() {
 
     {
       name:
-        "IA - Too little observable evidence",
+        "IA - Non-content input has insufficient evidence",
 
       response:
-        "Plants make food",
+        "...",
 
       expected: {
         valid:
@@ -19039,7 +19039,7 @@ async function runIsAboutSelfTests() {
 
     {
       name:
-        "IA - Observable paraphrase",
+        "IA - Structural paraphrase candidate",
 
       response:
         validIsAboutResponse,
@@ -19262,7 +19262,7 @@ async function runIsAboutSelfTests() {
     const limitedEvidenceActual =
     await updateStateFromStudent(
       limitedEvidenceState,
-      "Food for plants"
+      "Plants"
     );
 
   const limitedEvidencePassed =
@@ -19279,7 +19279,7 @@ async function runIsAboutSelfTests() {
       ?.pending
       ?.instructionalFinding
       ?.diagnosis ===
-      "insufficientObservableEvidence" &&
+      "relationshipUndetermined" &&
 
     limitedEvidenceActual
       ?.componentInstructionalFinding
@@ -19299,13 +19299,13 @@ async function runIsAboutSelfTests() {
 
   results.push({
     name:
-      "IA Runtime - Limited evidence produces component revision situation",
+      "IA Runtime - Related word without explanation requires component revision",
 
     passed:
       limitedEvidencePassed,
 
     response:
-      "Food for plants",
+      "Plants",
 
     expected: {
       savedIsAbout:
@@ -19315,8 +19315,8 @@ async function runIsAboutSelfTests() {
         "reviseIsAbout",
 
       diagnosis:
-        "insufficientObservableEvidence",
-
+        "relationshipUndetermined",
+      
       componentCriteriaStatus:
         "partiallySatisfied",
 
@@ -20946,7 +20946,7 @@ async function runIsAboutSelfTests() {
     );
 
   const guidedCompleteValidation =
-    validateIsAboutResponse(
+    await validateIsAboutResponseGoverned(
       validIsAboutResponse,
       keyTopic
     );
