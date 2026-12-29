@@ -10459,6 +10459,11 @@ function validateInstructionalCommunicationResponse(
     violations.push("questionCountViolation");
   }
 
+    if (communicationLicense?.permissions?.maximumQuestions === 0 &&
+      questionCount !== 0) {
+    violations.push("questionCountViolation");
+  }
+
     // --------------------------------------------------
   // STUDENT-FACING FORMAT VALIDATION
   //
@@ -12357,7 +12362,8 @@ You must follow these rules:
 - Preserve student ownership at all times.
 - When an Instructional Finding provides both attemptedDetail and displayAttemptedDetail, use displayAttemptedDetail whenever referencing that attempted Essential Detail to the student. attemptedDetail is raw internal evidence and must not be displayed when the corrected display version is available.
 - Follow the Approved Communication Instruction exactly.
-- ${acceptedTask ? "Provide only the brief clarification, with no question. The runtime supplies the next task." : "Ask exactly one concise question."}- Include a brief student-facing lead-in only when the Approved Communication Instruction permits or requires it.
+- ${acceptedTask ? "Provide only the brief clarification, with no question. The runtime supplies the next task." : "Ask exactly one concise question."}
+- Include a brief student-facing lead-in only when the Approved Communication Instruction permits or requires it.
 - Any acknowledgement or reassurance must stay within the evidence established by the Instructional Finding.
 - Use Framing Routine terms such as Key Topic, Is About, Main Idea, Essential Detail, and So What accurately and naturally when relevant.
 - Do not expose internal terms such as Instructional Finding, Instructional Situation, Teaching Move, Thinking Move, Communication License, contract, diagnosis, evidence state, or support level to the student.
@@ -12588,8 +12594,8 @@ ${acceptedTask ? "Return only the brief clarification, with no question or menu.
 const response =
   resp?.choices?.[0]?.message?.content || "";
 
-if (!response) {
-  return acceptedFallback;
+if (!response && !acceptedTask) {
+  return null;
 }
 
 const communicationValidation =
@@ -12600,10 +12606,8 @@ const communicationValidation =
 
 // Only the generated clarification is licensed here. The runtime
 // owns the accepted checkpoint, including its acknowledgement and choices.
-if (acceptedTask) {
-  return communicationValidation.valid && !response.includes("?")
-    ? response.trim() + "\n\n" + acceptedTask
-    : acceptedFallback;
+if (acceptedTask && communicationValidation.valid) {
+  return response.trim() + "\n\n" + acceptedTask;
 }
     
 if (!communicationValidation.valid) {
@@ -12669,8 +12673,18 @@ if (!communicationValidation.valid) {
       )
   );
 
-  if (formattingOnlyViolation) {
-    const retryInstruction = `${user}
+  if (acceptedTask || formattingOnlyViolation) {
+    const retryInstruction = acceptedTask
+      ? `${user}
+
+CLARIFICATION REGENERATION REQUIRED:
+
+The previous response was empty or did not satisfy the Communication License.
+
+Answer the same observed clarification request briefly, using the same Instructional Contract and established student evidence. Do not generate student work, evaluate it again, add a question, or repeat the checkpoint. The runtime supplies the authorized next task separately.
+
+Return only the brief clarification.`
+      : `${user}
 
 FORMAT CORRECTION REQUIRED:
 
@@ -12752,10 +12766,18 @@ Return only the corrected student-facing response.
         ),
     };
 
-     if (retryValidation.valid) {
-      return (retryResponse || "")
-        .toString()
-        .trim();
+      if (acceptedTask) {
+      return retryValidation.valid
+        ? retryResponse.trim() + "\n\n" + acceptedTask
+        : acceptedFallback;
+    }
+    
+      return acceptedFallback;
+}
+
+    return (response || "")
+      .toString()
+      .trim();
     }
   }
 
