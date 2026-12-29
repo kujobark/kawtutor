@@ -44583,14 +44583,6 @@ const normalNextQ =
           : computeNextQuestion(state)
       );
 
-const normalNextQ =
-  additionalSupportResponse ||
-  (
-    instructionalActivation
-      ? instructionalResponse
-      : computeNextQuestion(state)
-  );
-
 let redirectBoundaryResponse =
   null;
 
