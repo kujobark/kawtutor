@@ -768,7 +768,11 @@ async function buildObservationReport(
     activeInstructionalLocation.inScope &&
     ["mainIdeas", "details", "soWhat"].includes(activeFrameComponent);
 
-   const refinementResponseInstructions = activeRefinement
+  const refinementResponseInstructions = activeRefinement?.phase === "assistance"
+    ? `
+
+Kaw asked what help the student wants with their accepted work. No refinement has been invited or authorized. Report a specific question, explicit refinement request, or expressed refinement goal only when supported by the student's words. Use declinesRefinementInvitation only when the student clearly wants to keep the work and continue without help. Do not interpret a yes, number, or unrelated contribution as consent to revise.`
+    : activeRefinement
     ? `
 
 When purposeful refinement is active, report these additional kinds only when directly supported by the student's current words:
@@ -9160,7 +9164,7 @@ function getPurposefulRefinementWork(state, component, target) {
 function getActivePurposefulRefinement(state) {
   const refinement = state?.pending?.purposefulRefinement;
   if (!refinement ||
-      !["offer", "working"].includes(refinement.phase) ||
+      !["assistance", "offer", "working"].includes(refinement.phase) ||
       refinement.interactionMode !== state.interactionMode ||
       !refinement.resumePending?.type ||
       !cleanText(refinement.acceptedWork) ||
@@ -9237,7 +9241,9 @@ function finalizeAcceptedWorkContinuation(state, priorRefinement = null) {
       }
 
       // A repeated goal alone must not reopen the invitation.
-      if (authorization.acceptedWorkContinuation?.disposition !== "initiateRequestedRefinement") {
+      if (!["initiateRequestedRefinement", "clarifyRequestedAssistance"].includes(
+        authorization.acceptedWorkContinuation?.disposition
+      )) {
         return state;
       }
     }
@@ -9251,18 +9257,21 @@ function finalizeAcceptedWorkContinuation(state, priorRefinement = null) {
   const requested = continuation?.disposition === "initiateRequestedRefinement" &&
     policy?.initiateOnExplicitRequest;
 
+  const assistance = continuation?.disposition === "clarifyRequestedAssistance";
+
   if (!continuation?.acceptanceAuthorized ||
       !continuation.exactTargetEstablished ||
-      (!offered && !requested) ||
+      (!offered && !requested && !assistance) ||
       !state.pending?.type ||
-      !policy.preserveAcceptedWork ||
-      !policy.resumeExistingProgression) return state;
+      !policy?.preserveAcceptedWork ||
+      !policy?.resumeExistingProgression) return state;
 
   const acceptedWork = getPurposefulRefinementWork(state, component, continuation.target);
   if (!acceptedWork) return state;
 
   const expression = continuation.expressions.find(e =>
-    e.kind === (requested ? "explicitRefinementRequest" : "expressedRefinementGoal")
+    e.kind === (requested ? "explicitRefinementRequest" :
+      assistance ? "unspecifiedAssistanceRequest" : "expressedRefinementGoal")
   );
   if (!expression?.evidenceText) return state;
 
@@ -9272,8 +9281,9 @@ function finalizeAcceptedWorkContinuation(state, priorRefinement = null) {
     component,
     target: structuredClone(continuation.target),
     acceptedWork,
-    goalText: expression.evidenceText,
-    phase: "offer",
+    goalText: assistance ? "" : expression.evidenceText,
+    ...(assistance ? { assistanceRequest: expression.evidenceText } : {}),
+    phase: assistance ? "assistance" : "offer",
     clarificationCount: 0,
     resumePending: structuredClone(state.pending),
   };
@@ -9361,6 +9371,37 @@ function resolvePurposefulRefinementTurn(state, message) {
   const kinds = new Set(expressions.map(e => e.kind));
   const hasContribution = report?.componentContribution?.observed === true;
 
+  // An unspecified request is not consent to revise accepted work.
+if (refinement.phase === "assistance") {
+  const explicitRequest = expressions.find(e => e.kind === "explicitRefinementRequest");
+  const goal = expressions.find(e => e.kind === "expressedRefinementGoal");
+
+  if (kinds.has("declinesRefinementInvitation") ||
+      isNegative(text) || ["continue", "ready to move on"].includes(text)) {
+    restorePurposefulRefinementContinuation(state, refinement);
+  } else if (explicitRequest || goal) {
+    const resolved = {
+      ...refinement,
+      goalText: (explicitRequest || goal).evidenceText,
+      phase: "offer",
+      clarificationCount: 0,
+    };
+    if (explicitRequest) {
+      beginPurposefulRefinementRevision(state, resolved);
+    } else {
+      state.pending.purposefulRefinement = resolved;
+    }
+  } else if (refinement.clarificationCount >= 1) {
+    restorePurposefulRefinementContinuation(state, refinement);
+  } else {
+    state.pending.purposefulRefinement = {
+      ...refinement,
+      clarificationCount: 1,
+    };
+  }
+  return true;
+}
+  
   const explicitMenuChoice = refinement.phase === "offer" &&
     ["1", "2"].includes(text);
 
@@ -9445,6 +9486,15 @@ function getPurposefulRefinementQuestion(state) {
   const display = value => cleanText(value).replace(/\?/g, "");
   const accepted = display(refinement.acceptedWork);
   const goal = display(refinement.goalText);
+
+  if (refinement.phase === "assistance") {
+  if (refinement.clarificationCount > 0) {
+    return "Your " + label + " is safe in your Frame. You can ask me a specific question, tell me what you want to improve, or say continue.\n\n" +
+      "What would you like to do?";
+  }
+  return "Your " + label + " already meets the criteria.\n\n" +
+    accepted + "\n\nWhat would you like help with?";
+}
 
   if (refinement.phase === "offer") {
     if (refinement.clarificationCount > 0) {
@@ -35088,7 +35138,7 @@ function resolveActiveInstructionalLocation(state) {
   };
 
   const activeRefinement = getActivePurposefulRefinement(state);
-  if (activeRefinement?.phase === "offer") {
+  if (["offer", "assistance"].includes(activeRefinement?.phase)) {
     return location(activeRefinement.component, "checkpoint", {
       captureMode: null,
       ...activeRefinement.target,
@@ -40306,6 +40356,7 @@ function routeCaptureClarification(state) {
     state?.pending?.supportLevel ?? 0);
 
   const refinement = getActivePurposefulRefinement(state);
+  const assistanceClarification = refinement?.phase === "assistance";
   const refinementOffer = refinement?.phase === "offer";
   const refinementClarification = Boolean(refinement &&
     refinement.component === location.frameComponent);
@@ -40320,7 +40371,7 @@ function routeCaptureClarification(state) {
 
   // Existing Frame checkpoints retain their own choice handling.
   // A pure clarification may interrupt them without making a choice.
-  const checkpointClarification = refinementOffer || ([
+  const checkpointClarification = refinementOffer || assistanceClarification || ([
     "checkpoint", "checkpointOrCapture"
   ].includes(location.activity) && [
     "offerAnotherMainIdea", "confirmMainIdeas", "chooseMainIdeaToRevise",
@@ -40455,8 +40506,14 @@ function routeCaptureClarification(state) {
     }
   }
 
-  const taskPrompt = supportScaffold
-    ? null : computeNextQuestion(structuredClone(state));
+const continuationState = structuredClone(state);
+
+if (assistanceClarification) {
+  restorePurposefulRefinementContinuation(continuationState, refinement);
+}
+
+const taskPrompt = supportScaffold
+  ? null : computeNextQuestion(continuationState);
 
   if ((checkpointClarification || (refinementClarification && !supportScaffold)) &&
       (!taskPrompt || (taskPrompt.match(/\?/g) || []).length !== 1)) {
@@ -40478,8 +40535,14 @@ function routeCaptureClarification(state) {
       pendingType: location.pendingType,
     } : {}),
 
-        ...(refinementClarification ? {
-      purposefulRefinementContext: {
+     ...(assistanceClarification ? {
+      acceptedWorkClarification: true,
+      acceptedWork: refinement.acceptedWork,
+      target: structuredClone(refinement.target),
+} : {}),
+
+      ...(refinementClarification && !assistanceClarification ? {
+        purposefulRefinementContext: {
         phase: refinement.phase,
         acceptedWork: refinement.acceptedWork,
         goalText: refinement.goalText,
@@ -40507,9 +40570,15 @@ function routeCaptureClarification(state) {
   const activation = activateInstructionalContract(
     contract, activationState, continuation
   );
+  
   if (!activation?.aiPayload) return false;
-
+  
+  if (assistanceClarification) {
+    restorePurposefulRefinementContinuation(state, refinement);
+  }
+  
   state.instructionalContractSelection = selection;
+  
   delete state.progressionAuthorization;
   state.turnInstructionalActivation = activation;
   return true;
