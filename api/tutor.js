@@ -14738,6 +14738,11 @@ const isAbout =
       ?.isAbout
   );
 
+  const acceptedOtherEssentialDetails =
+  Array.isArray(instructionalContext?.otherEssentialDetails)
+    ? instructionalContext.otherEssentialDetails.map(cleanText).filter(Boolean)
+    : [];
+  
   if (
     !studentResponse ||
     !acceptedMainIdea
@@ -14768,7 +14773,9 @@ const isAbout =
 
   const system = `You provide semantic evidence for a deterministic instructional validator supporting the KU Framing Routine.
 
-The accepted Main Idea and the student's proposed Essential Detail will be provided.
+The accepted Main Idea, other accepted Essential Details beneath that Main Idea (if available), and the student's proposed Essential Detail will be provided.
+
+Other accepted Essential Details are read-only student-owned context, not part of the new response. Use them only to identify an unambiguous referent, subject, or situation already established beneath the same Main Idea and to understand the student's actual new contribution. Do not import their explanation into the new detail, combine their wording with the new response, or assume a missing supporting relationship. If several referents are plausible and the difference matters, do not infer which one the student intended. The current response must itself communicate identifiable supporting information. A concise continuation may be sufficient when its referent is clear within the accepted Frame.
 
 Determine only whether the student's response functions as one valid Essential Detail supporting that Main Idea.
 
@@ -14851,6 +14858,9 @@ Is About:
 
 Accepted Main Idea:
 "${acceptedMainIdea}"
+
+Other accepted Essential Details beneath this Main Idea (read-only):
+${JSON.stringify(acceptedOtherEssentialDetails, null, 2)}
 
 Student's proposed Essential Detail:
 "${studentResponse}"
