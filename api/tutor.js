@@ -1731,7 +1731,7 @@ const INSTRUCTIONAL_PLAYBOOK = {
         "differentiate",
 
       thinkingMove:
-        "Reconnect the student to the accepted Key Topic and Is About statement, then invite them to identify one larger organizing idea within that topic rather than repeating the whole topic or supplying only one specific Essential Detail. Do not provide the Main Idea.",
+        "Reconnect the student to the accepted Key Topic and Is About statement and the observed relationship difficulty. If the proposed Main Idea repeats another accepted Main Idea, acknowledge their existing thinking and invite a meaningfully distinct organizer without rejecting or changing their accepted work. Otherwise invite one larger organizing idea rather than repeating the whole topic or supplying only one specific Essential Detail. Shared vocabulary alone is not repetition. Do not provide the Main Idea.",
 
       communicationPattern:
         "acknowledgeThenQuestion",
@@ -1744,7 +1744,7 @@ const INSTRUCTIONAL_PLAYBOOK = {
           "mainIdea",
 
         description:
-          "The revised response must establish an observable relationship to the accepted Key Topic and Is About statement and function as one organizing Main Idea rather than only an Essential Detail.",
+          "The revised response must establish an observable relationship to the accepted Key Topic and Is About statement, function as one organizing Main Idea rather than only an Essential Detail, and be meaningfully distinct from other accepted Main Ideas, excluding its own revision target.",
       },
 
       resumeBehavior: {
@@ -4363,8 +4363,12 @@ function assessGuidedConstructionEvidence({
 
     isMetaResponse(text);
 
+  const confirmedDuplicate =
+    component === "mainIdeas" &&
+    validation.diagnosis === "repeatsMainIdea";
+
   if (
-    noObservableStudentEvidence
+    noObservableStudentEvidence || confirmedDuplicate
   ) {
     return {
       assessmentStatus:
@@ -4392,7 +4396,9 @@ function assessGuidedConstructionEvidence({
         ),
 
       evidenceBasis: [
-        "noObservableGuidedConstructionEvidence",
+        confirmedDuplicate
+          ? "duplicatesAcceptedMainIdea"
+          : "noObservableGuidedConstructionEvidence",
       ],
     };
   }
@@ -4748,6 +4754,19 @@ async function getGuidedConstructionSemanticEvidence({
         )
       : "";
 
+  const mainIdeaLocation = component === "mainIdeas"
+    ? resolveActiveInstructionalLocation(safeState)
+    : null;
+  const revisingMainIdea = ["revision", "strengthen"].includes(
+    mainIdeaLocation?.captureMode
+  ) && Number.isInteger(mainIdeaLocation?.mainIdeaIndex);
+  const otherMainIdeas = component === "mainIdeas"
+    ? getIdeaList(safeState)
+        .filter((idea, index) => !revisingMainIdea ||
+          index !== mainIdeaLocation.mainIdeaIndex)
+        .map(cleanText).filter(Boolean)
+    : mainIdeas;
+
   const priorGuidedEvidence =
     pending
       ?.guidedConstructionEvidence &&
@@ -4784,6 +4803,7 @@ Rules:
 - Do not impose a minimum length.
 - Do not require sentence form unless the supplied criterion explicitly requires it.
 - Use accepted Frame context only to understand the student's response.
+- For Main Idea work, judge distinctness only against the supplied other accepted Main Ideas, never against the student's own revision target.
 - Use prior Guided Construction evidence only to determine whether the current response builds from, extends, relates to, or merely repeats the student's own earlier thinking.
 - Never use context to supply an idea, relationship, organizer, explanation, significance, or synthesis the student did not express.
 - Do not rewrite, improve, complete, combine, or paraphrase the student's thinking.
@@ -4840,9 +4860,9 @@ ${keyTopic || "(not available)"}
 Is About:
 ${isAbout || "(not available)"}
 
-Accepted Main Ideas:
+Accepted Main Ideas (for Main Idea work, excludes the current revision target):
 ${JSON.stringify(
-  mainIdeas,
+  otherMainIdeas,
   null,
   2
 )}
@@ -13827,76 +13847,6 @@ function validateMainIdeaResponse(
   }
 
   // --------------------------------------------------
-// RESTATES IS ABOUT WITHOUT NEW ORGANIZATION
-//
-// A Main Idea must add one organizing idea beyond the
-// accepted whole-topic Is About statement.
-//
-// When every meaningful content token in the proposed
-// Main Idea already appears in the accepted Is About,
-// the response has not yet established a distinct
-// organizing contribution.
-//
-// This check uses observable lexical containment only.
-// It does not infer semantic equivalence.
-// --------------------------------------------------
-
-const mainIdeaContentTokens =
-  getInstructionalContentTokens(
-    text
-  );
-
-const isAboutContentTokens =
-  getInstructionalContentTokens(
-    isAbout
-  );
-
-const isAboutTokenSet =
-  new Set(
-    isAboutContentTokens
-  );
-
-const mainIdeaAddsNoNewContent =
-  mainIdeaContentTokens.length > 0 &&
-  isAboutContentTokens.length > 0 &&
-  mainIdeaContentTokens.every(
-    (token) =>
-      isAboutTokenSet.has(token)
-  );
-
-if (mainIdeaAddsNoNewContent) {
-  return {
-    valid:
-      false,
-
-    componentEvidenceLevel:
-      "limited",
-
-    componentCriteriaStatus:
-      "notSatisfied",
-
-    relationshipStatus:
-      "notEstablished",
-
-    diagnosis:
-      "repeatsIsAbout",
-
-    relationshipEvidence: {
-      addsNewOrganizingContent:
-        false,
-
-      responseContentTokens:
-        mainIdeaContentTokens,
-
-      isAboutContentTokens,
-
-      readerInferenceRequired:
-        false,
-    },
-  };
-}
-
-  // --------------------------------------------------
   // INSUFFICIENT OBSERVABLE EVIDENCE
   //
   // One-word responses do not provide enough observable
@@ -13987,7 +13937,8 @@ if (mainIdeaAddsNoNewContent) {
 async function getMainIdeaSemanticEvidence(
   response,
   keyTopic,
-  isAbout
+  isAbout,
+  otherMainIdeas = []
 ) {
   const studentResponse =
     cleanText(response);
@@ -13997,6 +13948,11 @@ async function getMainIdeaSemanticEvidence(
 
   const acceptedIsAbout =
     cleanText(isAbout);
+
+  const acceptedOtherMainIdeas =
+    Array.isArray(otherMainIdeas)
+      ? otherMainIdeas.map(cleanText).filter(Boolean)
+      : [];
 
   if (
     !studentResponse ||
@@ -14029,7 +13985,13 @@ async function getMainIdeaSemanticEvidence(
 
     const system = `You provide semantic evidence for a deterministic instructional validator supporting the KU Framing Routine.
 
-The accepted Key Topic, accepted Is About statement, and the student's proposed Main Idea will be provided.
+The accepted Key Topic, accepted Is About statement, other accepted Main Ideas (excluding the one currently being revised), and the student's proposed Main Idea will be provided.
+
+A proposed Main Idea must add a meaningfully distinct organizing contribution. A paraphrase of another accepted Main Idea is not a separate organizer. Mark distinctFromOtherMainIdeas false only when the response merely repeats or paraphrases an existing organizer without adding a meaningful organizing distinction. If there are no other accepted Main Ideas, mark it true. Shared words, related subject matter, complementary causes or effects, and genuinely contrasting perspectives do not by themselves establish duplication.
+
+A Main Idea may use words already present in the Is About statement when it unpacks one significant aspect of the whole topic. A paraphrase of the entire Is About without an organizing distinction is not a Main Idea.
+
+Specificity alone does not make a response an Essential Detail. Judge its role in the student's actual Frame, not whether a broader heading could hypothetically be invented. A significant recurring effect or aspect can organize a section even when expressed as a concrete claim.
 
 Determine only whether the student's response functions as one valid Main Idea within that specific Frame.
 
@@ -14213,6 +14175,9 @@ Rules:
 Accepted Is About statement:
 "${acceptedIsAbout}"
 
+Other accepted Main Ideas (read-only; exclude the revision target):
+${JSON.stringify(acceptedOtherMainIdeas, null, 2)}
+
 Student's proposed Main Idea:
 "${studentResponse}"
 
@@ -14270,6 +14235,10 @@ Does this response function as one major organizing Main Idea in this Frame?`;
                     "boolean",
                 },
 
+                distinctFromOtherMainIdeas: {
+                  type: "boolean",
+                },
+
                 confidence: {
                   type:
                     "number",
@@ -14288,6 +14257,7 @@ Does this response function as one major organizing Main Idea in this Frame?`;
                 "functionsAsOrganizingIdea",
                 "supportableWithMultipleDetails",
                 "functionsOnlyAsDetail",
+                "distinctFromOtherMainIdeas",
                 "confidence",
               ],
             },
@@ -14342,6 +14312,11 @@ Does this response function as one major organizing Main Idea in this Frame?`;
       functionsOnlyAsDetail:
         parsed.functionsOnlyAsDetail ===
         true,
+
+      distinctFromOtherMainIdeas:
+        typeof parsed.distinctFromOtherMainIdeas === "boolean"
+          ? parsed.distinctFromOtherMainIdeas
+          : null,
 
       confidence:
         Number.isFinite(confidence)
@@ -14401,243 +14376,114 @@ Does this response function as one major organizing Main Idea in this Frame?`;
 async function validateMainIdeaResponseGoverned(
   response,
   keyTopic = "",
-  isAbout = ""
+  isAbout = "",
+  otherMainIdeas = []
 ) {
-  // --------------------------------------------------
-  // STEP 1 — DETERMINISTIC VALIDATION
-  //
-  // Observable instructional evidence is evaluated
-  // before semantic evidence may be requested.
-  // --------------------------------------------------
-
   const deterministicResult =
-    validateMainIdeaResponse(
-      response,
-      keyTopic,
-      isAbout
-    );
+    validateMainIdeaResponse(response, keyTopic, isAbout);
 
-  // --------------------------------------------------
-  // STEP 2 — SEMANTIC EVIDENCE GATE
-  //
-  // Semantic evidence is permitted only for limited or
-  // substantive responses whose instructional function
-  // cannot be established deterministically.
-  // --------------------------------------------------
+  const siblings = Array.isArray(otherMainIdeas)
+    ? otherMainIdeas.map(cleanText).filter(Boolean)
+    : [];
 
   const semanticEvidenceDiagnoses = [
-  "insufficientObservableEvidence",
-  "relationshipIncomplete",
-  "relationshipNotEstablished",
-  "relationshipUndetermined",
-];
-  
-  const limitedResponseCanBeReviewed =
-    deterministicResult
-      ?.componentEvidenceLevel ===
-      "limited" &&
-
-    semanticEvidenceDiagnoses.includes(
-      deterministicResult
-        ?.diagnosis
-    );
-
-  const substantiveResponseCanBeReviewed =
-    deterministicResult
-      ?.componentEvidenceLevel ===
-      "substantive" &&
-
-    (
-      deterministicResult
-        ?.relationshipEvidence
-        ?.requiresSemanticInference ===
-        true ||
-
-      semanticEvidenceDiagnoses.includes(
-        deterministicResult
-          ?.diagnosis
-      )
-    );
+    "insufficientObservableEvidence",
+    "relationshipIncomplete",
+    "relationshipNotEstablished",
+    "relationshipUndetermined",
+  ];
 
   const requiresSemanticEvidence =
-    limitedResponseCanBeReviewed ||
-    substantiveResponseCanBeReviewed;
-
-  // --------------------------------------------------
-  // STEP 3 — DETERMINISTIC FINAL RESULT
-  //
-  // When semantic evidence is not permitted or required,
-  // the deterministic result remains authoritative.
-  // --------------------------------------------------
+    (deterministicResult.componentEvidenceLevel === "limited" &&
+      semanticEvidenceDiagnoses.includes(deterministicResult.diagnosis)) ||
+    (deterministicResult.componentEvidenceLevel === "substantive" &&
+      (deterministicResult.relationshipEvidence?.requiresSemanticInference === true ||
+        semanticEvidenceDiagnoses.includes(deterministicResult.diagnosis)));
 
   if (!requiresSemanticEvidence) {
-    return {
-      ...deterministicResult,
+    return { ...deterministicResult, validationSource: "deterministic" };
+  }
 
-      validationSource:
-        "deterministic",
+  // Exact duplicate detection needs no semantic inference.
+  const normalized = normalizeInstructionalComparisonText(response);
+  if (siblings.some(idea =>
+    normalizeInstructionalComparisonText(idea) === normalized
+  )) {
+    return {
+      valid: false,
+      componentEvidenceLevel: "substantive",
+      componentCriteriaStatus: "notSatisfied",
+      relationshipStatus: "notEstablished",
+      diagnosis: "repeatsMainIdea",
+      relationshipEvidence: {
+        otherMainIdeas: siblings,
+        distinctFromOtherMainIdeas: false,
+        readerInferenceRequired: false,
+      },
+      validationSource: "deterministic",
     };
   }
 
-  // --------------------------------------------------
-  // STEP 4 — BOUNDED SEMANTIC EVIDENCE
-  //
-  // AI supplies semantic evidence only.
-  // It does not validate, save, or advance student work.
-  // --------------------------------------------------
-
+  // AI supplies evidence only; JavaScript retains acceptance authority.
   const semanticEvidence =
-    await getMainIdeaSemanticEvidence(
-      response,
-      keyTopic,
-      isAbout
-    );
+    await getMainIdeaSemanticEvidence(response, keyTopic, isAbout, siblings);
 
-  // --------------------------------------------------
-  // STEP 5 — JAVASCRIPT GOVERNANCE DECISION
-  //
-  // JavaScript applies the complete Main Idea contract
-  // to the bounded semantic evidence.
-  // --------------------------------------------------
+  const distinctFromOtherMainIdeas = siblings.length === 0
+    ? true
+    : typeof semanticEvidence.distinctFromOtherMainIdeas === "boolean"
+      ? semanticEvidence.distinctFromOtherMainIdeas
+      : null;
 
   const relationshipEstablished =
-    semanticEvidence
-      .connectedToKeyTopic === true &&
+    semanticEvidence.connectedToKeyTopic === true &&
+    semanticEvidence.supportsIsAbout === true &&
+    semanticEvidence.functionsAsOrganizingIdea === true &&
+    semanticEvidence.supportableWithMultipleDetails === true &&
+    semanticEvidence.functionsOnlyAsDetail === false &&
+    distinctFromOtherMainIdeas === true &&
+    semanticEvidence.confidence >= 0.9;
 
-    semanticEvidence
-      .supportsIsAbout === true &&
-
-    semanticEvidence
-      .functionsAsOrganizingIdea === true &&
-
-    semanticEvidence
-      .supportableWithMultipleDetails === true &&
-
-    semanticEvidence
-      .functionsOnlyAsDetail === false &&
-
-    semanticEvidence
-      .confidence >= 0.9;
-  // --------------------------------------------------
-  // STEP 6 — GOVERNED ACCEPTANCE
-  // --------------------------------------------------
+  const relationshipEvidence = {
+    ...deterministicResult.relationshipEvidence,
+    connectedToKeyTopic: semanticEvidence.connectedToKeyTopic,
+    supportsIsAbout: semanticEvidence.supportsIsAbout,
+    functionsAsOrganizingIdea: semanticEvidence.functionsAsOrganizingIdea,
+    supportableWithMultipleDetails: semanticEvidence.supportableWithMultipleDetails,
+    functionsOnlyAsDetail: semanticEvidence.functionsOnlyAsDetail,
+    otherMainIdeas: siblings,
+    distinctFromOtherMainIdeas,
+    semanticConfidence: semanticEvidence.confidence,
+    semanticEvidenceSource: semanticEvidence.source,
+  };
 
   if (relationshipEstablished) {
     return {
-      valid:
-        true,
-
-      componentEvidenceLevel:
-        "substantive",
-
-      componentCriteriaStatus:
-        "satisfied",
-
-      relationshipStatus:
-        "established",
-
-      diagnosis:
-        null,
-
+      valid: true,
+      componentEvidenceLevel: "substantive",
+      componentCriteriaStatus: "satisfied",
+      relationshipStatus: "established",
+      diagnosis: null,
       relationshipEvidence: {
-        ...deterministicResult
-          .relationshipEvidence,
-
-        connectedToKeyTopic:
-          semanticEvidence
-            .connectedToKeyTopic,
-
-        supportsIsAbout:
-          semanticEvidence
-            .supportsIsAbout,
-
-        functionsAsOrganizingIdea:
-          semanticEvidence
-            .functionsAsOrganizingIdea,
-
-        supportableWithMultipleDetails:
-          semanticEvidence
-            .supportableWithMultipleDetails,
-
-        functionsOnlyAsDetail:
-          semanticEvidence
-            .functionsOnlyAsDetail,
-
-        semanticConfidence:
-          semanticEvidence.confidence,
-
-        semanticEvidenceSource:
-          semanticEvidence.source,
-
-        readerInferenceRequired:
-          false,
+        ...relationshipEvidence,
+        readerInferenceRequired: false,
       },
-
-      validationSource:
-        "deterministicWithSemanticEvidence",
+      validationSource: "deterministicWithSemanticEvidence",
     };
   }
 
-  // --------------------------------------------------
-  // STEP 7 — GOVERNED NON-ACCEPTANCE
-  //
-  // JavaScript determines whether the response functions
-  // only as a Detail or fails to establish the required
-  // Main Idea relationship.
-  // --------------------------------------------------
-
   return {
-    valid:
-      false,
-
-    componentEvidenceLevel:
-      "substantive",
-
-    componentCriteriaStatus:
-      "notSatisfied",
-
-    relationshipStatus:
-      "notEstablished",
-
+    valid: false,
+    componentEvidenceLevel: "substantive",
+    componentCriteriaStatus: "notSatisfied",
+    relationshipStatus: "notEstablished",
     diagnosis:
-      semanticEvidence
-        .functionsOnlyAsDetail === true
+      distinctFromOtherMainIdeas === false && semanticEvidence.confidence >= 0.9
+        ? "repeatsMainIdea"
+        : semanticEvidence.functionsOnlyAsDetail === true
           ? "detailInsteadOfMainIdea"
           : "relationshipNotEstablished",
-
-    relationshipEvidence: {
-      ...deterministicResult
-        .relationshipEvidence,
-
-      connectedToKeyTopic:
-        semanticEvidence
-          .connectedToKeyTopic,
-
-      supportsIsAbout:
-        semanticEvidence
-          .supportsIsAbout,
-
-      functionsAsOrganizingIdea:
-        semanticEvidence
-          .functionsAsOrganizingIdea,
-
-      supportableWithMultipleDetails:
-        semanticEvidence
-          .supportableWithMultipleDetails,
-
-      functionsOnlyAsDetail:
-        semanticEvidence
-          .functionsOnlyAsDetail,
-
-      semanticConfidence:
-        semanticEvidence.confidence,
-
-      semanticEvidenceSource:
-        semanticEvidence.source,
-    },
-
-    validationSource:
-      "deterministicWithSemanticEvidence",
+    relationshipEvidence,
+    validationSource: "deterministicWithSemanticEvidence",
   };
 }
 
@@ -21384,7 +21230,7 @@ async function runMainIdeaSelfTests() {
 
     {
       name:
-        "MI - Restates Is About without new organizing content",
+        "MI - Shared Is About words require semantic review",
 
       response:
         "Plants make food.",
@@ -21400,16 +21246,18 @@ async function runMainIdeaSelfTests() {
           false,
 
         componentEvidenceLevel:
-          "limited",
+          "substantive",
 
         componentCriteriaStatus:
-          "notSatisfied",
+          "partiallySatisfied",
 
         relationshipStatus:
-          "notEstablished",
+          "undetermined",
 
         diagnosis:
-          "repeatsIsAbout",
+          "relationshipUndetermined",
+
+        requiresSemanticInference: true,
       },
     },
     
@@ -36471,11 +36319,19 @@ const captureMode =
     captureMode === "strengthen" &&
     Number.isInteger(revisionIndex);
 
+  // Compare against other accepted organizers, never against
+  // the student's own Main Idea currently being revised.
+  const otherMainIdeas =
+    getIdeaList(s).filter((idea, index) =>
+      (!isRevision && !isStrengthen) || index !== revisionIndex
+    ).map(cleanText).filter(Boolean);
+
   const validation =
     await validateMainIdeaResponseGoverned(
       text,
       s.frame?.keyTopic || "",
-      s.frame?.isAbout || ""
+      s.frame?.isAbout || "",
+      otherMainIdeas
     );
 
   const instructionalFinding =
