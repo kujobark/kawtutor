@@ -33734,6 +33734,9 @@ function attachGovernedSupportToPending(
   // whenever governed support is rewritten.
   delete pendingForActivation.supportLevel;
 
+  // A new activation has not delivered its response yet.
+  delete pendingForActivation.instructionalDelivery;
+
   // --------------------------------------------------
   // ACTIVE GUIDED CONSTRUCTION CONTINUATION
   //
@@ -35927,6 +35930,51 @@ function ensureBuckets(s) {
       s.frame.details[i] = [];
     }
   }
+}
+
+// Record only the final response actually returned by the governed
+// support pathway. This is read-only memory, not instructional authority.
+function recordInstructionalDelivery(state, activation, reply) {
+  const pending = state?.pending;
+  const persisted = pending?.instructionalActivation;
+  const execution = activation?.execution;
+  const persistedExecution = persisted?.execution;
+  const mixedClarification =
+    execution?.clarificationContinuation?.insufficientWorkClarification === true;
+
+  if (!pending?.instructionalSupportLocation || !execution ||
+      !persistedExecution || !cleanText(reply) ||
+      (activation !== persisted && !mixedClarification) ||
+      activation.contractId !== persisted.contractId ||
+      activation.contractId !== pending.instructionalContract?.contractId ||
+      execution.thinkingMove !== persistedExecution.thinkingMove ||
+      !cleanText(execution.thinkingMove) ||
+      execution.progressiveSupportStage !== persistedExecution.progressiveSupportStage ||
+      execution.guidedConstructionStep !== persistedExecution.guidedConstructionStep) {
+    return;
+  }
+
+  const history = getInstructionalSituationEvidenceHistory(
+    buildEvidenceState(state)
+  );
+  const lastTurn = state.transcript?.at(-1);
+  if (!history.sameInstructionalLocation ||
+      lastTurn?.role !== "Kaw" ||
+      lastTurn.text !== cleanText(reply)) return;
+
+  pending.instructionalDelivery = {
+    artifactType: "instructionalDelivery",
+    version: "1.0",
+    location: structuredClone(pending.instructionalSupportLocation),
+    contractId: activation.contractId,
+    thinkingMove: execution.thinkingMove,
+    progressiveSupportStage: execution.progressiveSupportStage ?? null,
+    guidedConstructionStep: execution.guidedConstructionStep ?? null,
+    communicationKind: mixedClarification
+      ? "supportWithClarification"
+      : "support",
+    studentFacingResponse: reply,
+  };
 }
 
 function appendTurn(s, role, text) {
@@ -45297,6 +45345,13 @@ if (
 
     if (message) appendTurn(state, "Student", message);
     appendTurn(state, "Kaw", reply);
+
+    // Record only communication selected for the actual returned turn.
+    // Navigation, endpoints and clarification-only overlays do not
+    // replace the remembered instructional intervention.
+    if (instructionalResponse && !redirectBoundaryResponse) {
+      recordInstructionalDelivery(state, instructionalActivation, reply);
+    }
 
     if (isFrameComplete(state) && !state.pending) {
       const frameText = buildFrameText(state);
