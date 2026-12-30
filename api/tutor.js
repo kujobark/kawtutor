@@ -15834,6 +15834,8 @@ Determine only whether the student's response functions as a supported culminati
 
 The So What should communicate an important understanding about the Key Topic that is supported by the completed Frame.
 
+Assess the supplied student-owned Frame evidence. In Strengthen, the student may have supplied Main Ideas without re-entering Essential Details. An empty detail bucket means that no details are available for this assessment; do not invent them, assume the student's actual Frame has none, or reject a meaningful supported understanding merely because details were not supplied. If the available evidence does not support the proposed takeaway, report that limitation without inventing the missing support.
+
 A successful So What may take different legitimate forms, including:
 - a conclusion or generalization;
 - an application or implication;
@@ -42177,49 +42179,48 @@ if (
   // shape used by Build Mode.
   // ----------------------------------------------
 
-  s.frame.keyTopic =
-    cleanText(
-      s.strengthenContext
-        ?.keyTopic || ""
-    );
+    const context = s.strengthenContext || {};
+  const keyTopic = cleanText(context.keyTopic);
+  const isAbout = cleanText(context.isAbout);
+  const mainIdeas = Array.isArray(context.mainIdeas)
+    ? context.mainIdeas.map(cleanText).filter(Boolean)
+    : [];
 
-  s.frame.isAbout =
-    cleanText(
-      s.strengthenContext
-        ?.isAbout || ""
-    );
+  // Reuse accepted evidence only when this is the same Frame:
+  // topic, explanation, and ordered Main Ideas must all match.
+  const priorIdeas = getIdeaList(s).map(cleanText);
+  const sameFrameContext =
+    Boolean(keyTopic && isAbout && mainIdeas.length) &&
+    cleanText(s.frame.keyTopic) === keyTopic &&
+    cleanText(s.frame.isAbout) === isAbout &&
+    priorIdeas.length === mainIdeas.length &&
+    priorIdeas.every((idea, index) => idea === mainIdeas[index]);
 
-  s.frame.parentItems =
-    Array.isArray(
-      s.strengthenContext
-        ?.mainIdeas
-    )
-      ? [
-          ...s.strengthenContext
-            .mainIdeas,
-        ]
+  const priorDetails = sameFrameContext &&
+    Array.isArray(s.frame.details)
+      ? s.frame.details
       : [];
 
-  // Strengthen So What intentionally does not require
-  // the student to re-enter Essential Details.
-  //
-  // Preserve the canonical shape expected by the
-  // shared So What validator with empty detail buckets.
-  s.frame.details =
-    s.frame.parentItems.map(
-      () => []
-    );
-
-  // Preserve previously accepted So What evidence
-  // while evaluating the student's new attempt.
   const previousAcceptedSoWhat =
-    cleanText(
-      s.strengthenContext
-        ?.currentSoWhat || ""
-    );
+    cleanText(context.currentSoWhat) ||
+    (sameFrameContext ? cleanText(s.frame.soWhat) : "");
 
-  s.frame.soWhat =
-    previousAcceptedSoWhat;
+  s.frame.keyTopic = keyTopic;
+  s.frame.isAbout = isAbout;
+  s.frame.parentItems = mainIdeas;
+
+  // A student entering only Main Ideas is not required to
+  // reconstruct missing details. Preserve available, aligned
+  // accepted details without importing evidence from a different Frame.
+  s.frame.details = mainIdeas.map((idea, index) =>
+    Array.isArray(priorDetails[index])
+      ? priorDetails[index].map(cleanText).filter(Boolean)
+      : []
+  );
+
+  // Preserve accepted synthesis during validation and refinement.
+  s.frame.soWhat = previousAcceptedSoWhat;
+  s.strengthenContext.currentSoWhat = previousAcceptedSoWhat;
       
   const {
   soWhatValidation,
