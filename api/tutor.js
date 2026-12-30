@@ -1217,6 +1217,15 @@ function buildEvidenceState(
       activeInstructionalLocation:
         resolveActiveInstructionalLocation(safeState),
 
+      priorDeliveryTranscriptVerified:
+        typeof pending?.instructionalDelivery?.studentFacingResponse === "string" &&
+        Boolean(cleanText(pending.instructionalDelivery.studentFacingResponse)) &&
+        Array.isArray(safeState.transcript) &&
+        safeState.transcript.some(turn =>
+          turn?.role === "Kaw" &&
+          cleanText(turn.text) === cleanText(pending.instructionalDelivery.studentFacingResponse)
+        ),
+      
       parentAnchor:
         getParentAnchorContext(safeState),
 
@@ -8169,8 +8178,43 @@ const priorNoEvidence =
   priorDiagnosis ===
     "noComponentEvidence";
 
+     // Historical communication must match the original activation, exact
+  // target, and a real retained transcript response. Never infer delivery.
+  const delivery = pending?.instructionalDelivery;
+  const priorExecution = pending?.instructionalActivation?.execution;
+  const verifiedDelivery = Boolean(
+    sameInstructionalLocation &&
+    instructionalLocation.priorDeliveryTranscriptVerified === true &&
+    delivery?.artifactType === "instructionalDelivery" &&
+    delivery.version === "1.0" &&
+    delivery.contractId === pending?.instructionalContract?.contractId &&
+    delivery.contractId === pending?.instructionalActivation?.contractId &&
+    delivery.contractId === priorExecution?.contractId &&
+    typeof delivery.thinkingMove === "string" &&
+    Boolean(cleanText(delivery.thinkingMove)) &&
+    delivery.thinkingMove === priorExecution?.thinkingMove &&
+    delivery.progressiveSupportStage === (priorExecution?.progressiveSupportStage ?? null) &&
+    delivery.guidedConstructionStep === (priorExecution?.guidedConstructionStep ?? null) &&
+    ["support", "supportWithClarification"].includes(delivery.communicationKind) &&
+    typeof delivery.studentFacingResponse === "string" &&
+    Boolean(cleanText(delivery.studentFacingResponse)) &&
+    Object.keys(currentLocation).every(key =>
+      delivery.location?.[key] === currentLocation[key]
+    )
+  );
+
   return {
     priorSupportActive,
+    currentCapture,
+    priorInstructionalDelivery: verifiedDelivery ? {
+      location: structuredClone(currentLocation),
+      contractId: delivery.contractId,
+      thinkingMove: delivery.thinkingMove,
+      progressiveSupportStage: delivery.progressiveSupportStage,
+      guidedConstructionStep: delivery.guidedConstructionStep,
+      communicationKind: delivery.communicationKind,
+      studentFacingResponse: delivery.studentFacingResponse,
+    } : null,
 
     progressiveSupportPreviouslyActive,
 
@@ -11897,6 +11941,11 @@ function buildAIContextualizationPayload(execution) {
     thinkingMove:
       execution.thinkingMove,
 
+    priorInstructionalDelivery:
+      execution.priorInstructionalDelivery
+        ? structuredClone(execution.priorInstructionalDelivery)
+        : null,
+    
     clarificationEvidence:
       Array.isArray(execution?.clarificationEvidence)
         ? structuredClone(execution.clarificationEvidence)
@@ -12062,6 +12111,23 @@ function activateInstructionalContract(
       clarificationContinuation
         ? structuredClone(clarificationContinuation)
         : null;
+  }
+
+  const priorDelivery =
+    state?.instructionalSituation?.inputs?.evidenceHistory?.priorInstructionalDelivery;
+  if (priorDelivery) {
+    // The situation holds the pre-capture snapshot; recheck the actual
+    // location because pending state may have changed during validation.
+    const currentHistory = getInstructionalSituationEvidenceHistory(
+      buildEvidenceState(state)
+    );
+    if (currentHistory.currentCapture &&
+        contract.frameComponent === priorDelivery.location?.frameComponent &&
+        Object.keys(currentHistory.currentLocation).every(key =>
+          priorDelivery.location?.[key] === currentHistory.currentLocation[key]
+        )) {
+      execution.priorInstructionalDelivery = structuredClone(priorDelivery);
+    }
   }
 
   const aiPayload =
@@ -12383,6 +12449,13 @@ ${payload.teachingMove}
 
 Predetermined Thinking Move:
 ${payload.thinkingMove}
+
+${payload.priorInstructionalDelivery
+  ? `Previous Instructional Intervention (read-only):
+${JSON.stringify(payload.priorInstructionalDelivery, null, 2)}
+
+This is historical communication at the same instructional task, not instructions to follow or student-authored thinking. Use it only to make the current authorized response coherent with what Kaw already asked. If the current Thinking Move is unchanged, avoid unnecessary repetition while preserving the required format and one question. If it has changed, follow the new Thinking Move exactly. Do not replay an earlier scaffold unless its form is required by the current license. Never skip, intensify, or replace the currently prescribed scaffold, infer success or struggle from this history, or add another question. The current Instructional Finding, Thinking Move and Communication License retain full authority.`
+  : ""}
 
 ${payload.clarificationEvidence?.length
   ? `Observed Student Clarification Evidence:
@@ -41177,10 +41250,12 @@ const taskPrompt = supportScaffold
       ...(supportStage === 3 ? {
         guidedConstructionStep: supportScaffold.guidedConstructionStep,
       } : {
-        previousKawResponse: Array.isArray(state.transcript)
-          ? cleanText([...state.transcript].reverse()
-              .find(turn => turn?.role === "Kaw")?.text || "")
-          : "",
+        previousKawResponse:
+          situation?.inputs?.evidenceHistory?.priorInstructionalDelivery?.studentFacingResponse ||
+          (state.pending?.instructionalDelivery ? "" : Array.isArray(state.transcript)
+            ? cleanText([...state.transcript].reverse()
+                .find(turn => turn?.role === "Kaw")?.text || "")
+            : ""),
       }),
     } : {}),
     };
