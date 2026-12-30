@@ -41654,7 +41654,11 @@ async function executeStudentRuntime(state, message, onCaptureBoundary) {
                 .find(turn => turn?.role === "Kaw")
                 ?.text || ""
             )
-          : "",
+          : (
+              getInstructionalSituationEvidenceHistory(
+                buildEvidenceState(s)
+              ).priorInstructionalDelivery?.studentFacingResponse || ""
+            ),
 
       interpretation:
         redirectInterpretation
