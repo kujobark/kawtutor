@@ -14588,6 +14588,24 @@ if (!hasObservableContent) {
     };
   }
 
+    if (
+    mainIdea &&
+    normalizeInstructionalComparisonText(text) ===
+      normalizeInstructionalComparisonText(currentMainIdea)
+  ) {
+    return {
+      valid: false,
+
+      componentEvidenceLevel: "limited",
+
+      componentCriteriaStatus: "notSatisfied",
+
+      relationshipStatus: "notEstablished",
+
+      diagnosis: "repeatsMainIdea",
+    };
+  }
+
   const words =
     text.split(/\s+/).filter(Boolean);
 
@@ -14604,24 +14622,7 @@ if (!hasObservableContent) {
       diagnosis: "insufficientObservableEvidence",
     };
   }
-
-  if (
-    mainIdea &&
-    normalized === mainIdea
-  ) {
-    return {
-      valid: false,
-
-      componentEvidenceLevel: "limited",
-
-      componentCriteriaStatus: "notSatisfied",
-
-      relationshipStatus: "notEstablished",
-
-      diagnosis: "repeatsMainIdea",
-    };
-  }
-
+  
   const relationshipAnalysis =
     analyzeEssentialDetailRelationship(
       text,
@@ -15097,15 +15098,13 @@ async function validateEssentialDetailResponseGoverned(
       )
     );
 
-  const potentialUnresolvedReference =
-    /^(?:they|them|he|she|it|this|that|these|those)\b/i
-      .test(cleanText(response));
-
+  // Shared vocabulary and connector words provide structural
+  // evidence, not proof of a specific supporting relationship.
+  // Every eligible contribution receives the full semantic review.
   const requiresSemanticEvidence =
     limitedResponseCanBeReviewed ||
     substantiveResponseCanBeReviewed ||
-    (deterministicResult?.valid === true &&
-      potentialUnresolvedReference);
+    deterministicResult?.valid === true;
 
   // --------------------------------------------------
   // STEP 3 — DETERMINISTIC FINAL RESULT
