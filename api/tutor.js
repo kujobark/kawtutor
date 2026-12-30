@@ -8060,42 +8060,57 @@ function getInstructionalSituationEvidenceHistory(
       ? pending.instructionalFinding
       : null;
 
-// --------------------------------------------------
-// ACTIVE INSTRUCTIONAL COMPONENT
-//
-// During ordinary linear progression, getStage() remains
-// the authoritative structural progression signal.
-//
-// During nonlinear revisit/revision, however, the active
-// pending instructional finding represents the student's
-// actual instructional component and must take precedence
-// for support-history continuity.
-//
-// This does not change Frame progression.
-// It only identifies the active component for determining
-// whether prior governed support occurred at the same
-// instructional component.
-// --------------------------------------------------
-
-  const currentFrameComponent =
-    cleanText(
-      priorFinding?.frameComponent ||
-      getBaseStage(rawStage) ||
-      ""
+  // Resolve the actual current task independently of prior findings.
+  const active = instructionalLocation.activeInstructionalLocation || {};
+  const iaCapture = ["reviseIsAbout", "strengthenReviseIsAbout"]
+    .includes(pending?.type);
+  const currentLocation = {
+    interactionMode: active.interactionMode || instructionalLocation.interactionMode || "build",
+    frameComponent: iaCapture ? "isAbout" : active.frameComponent || getBaseStage(rawStage),
+    captureMode: iaCapture
+      ? (pending.type === "strengthenReviseIsAbout" ? "strengthen" : "build")
+      : active.captureMode || null,
+    mainIdeaIndex: active.mainIdeaIndex ?? null,
+    detailMainIdeaIndex: active.detailMainIdeaIndex ?? null,
+    detailIndex: active.detailIndex ?? null,
+  };
+  const currentFrameComponent = currentLocation.frameComponent;
+  const priorFrameComponent = cleanText(priorFinding?.frameComponent || "");
+  const sameInstructionalComponent = Boolean(
+    currentFrameComponent && priorFrameComponent &&
+    currentFrameComponent === priorFrameComponent
   );
 
-  const priorFrameComponent =
-    cleanText(
-      priorFinding?.frameComponent || ""
-  );
+  // A newly recorded support location is authoritative for history.
+  // Older sessions may establish continuity only from existing evidence.
+  const evidence = priorFinding?.evidence || {};
+  const priorLocation = pending?.instructionalSupportLocation ||
+    pending?.guidedConstructionLocation || {
+      interactionMode: evidence.captureMode === "strengthen" ? "strengthen" : "build",
+      frameComponent: priorFrameComponent,
+      captureMode: priorFinding?.captureMode || evidence.captureMode ||
+        (priorFrameComponent === "isAbout" ? currentLocation.captureMode : null),
+      mainIdeaIndex: evidence.revisionIndex ?? null,
+      detailMainIdeaIndex: priorFinding?.currentMainIdeaIndex ?? evidence.currentMainIdeaIndex ?? null,
+      detailIndex: priorFinding?.currentDetailIndex ?? evidence.currentDetailIndex ?? null,
+    };
 
-  const sameInstructionalComponent =
-    Boolean(
-      currentFrameComponent &&
-      priorFrameComponent &&
-      currentFrameComponent ===
-        priorFrameComponent
-    );
+  const currentCapture = iaCapture || active.activity === "capture" ||
+    active.activity === "checkpointOrCapture";
+  const sameInstructionalLocation = Boolean(
+    currentCapture && sameInstructionalComponent &&
+    currentLocation.captureMode &&
+    currentLocation.interactionMode === priorLocation.interactionMode &&
+    currentFrameComponent === priorLocation.frameComponent &&
+    currentLocation.captureMode === priorLocation.captureMode &&
+    currentLocation.mainIdeaIndex === (priorLocation.mainIdeaIndex ?? null) &&
+    currentLocation.detailMainIdeaIndex === (priorLocation.detailMainIdeaIndex ?? null) &&
+    currentLocation.detailIndex === (priorLocation.detailIndex ?? null) &&
+    (currentFrameComponent !== "mainIdeas" || Number.isInteger(currentLocation.mainIdeaIndex)) &&
+    (currentFrameComponent !== "details" ||
+      (Number.isInteger(currentLocation.detailMainIdeaIndex) &&
+        Number.isInteger(currentLocation.detailIndex)))
+  );
 
   const governedContractPresent =
     Boolean(
@@ -8117,19 +8132,19 @@ function getInstructionalSituationEvidenceHistory(
   // actual instructional artifacts—not by a legacy
   // pending-state identity.
   const progressiveSupportPreviouslyActive =
-    Number.isInteger(
-      pending?.progressiveSupportStage
-  );
-  
+    sameInstructionalLocation &&
+    [1, 2, 3].includes(pending?.progressiveSupportStage);
+
   const priorSupportActive =
     Boolean(
       priorFinding &&
-      sameInstructionalComponent &&
+      sameInstructionalLocation &&
       (
         progressiveSupportPreviouslyActive ||
         (
           governedContractPresent &&
           governedActivationPresent
+        )
       )
     )
   );
@@ -8157,9 +8172,9 @@ const priorNoEvidence =
 
   return {
     priorSupportActive,
-  
+
     progressiveSupportPreviouslyActive,
-  
+
     priorDiagnosis:
       priorDiagnosis || null,
 
@@ -8172,6 +8187,8 @@ const priorNoEvidence =
       currentFrameComponent || null,
 
     sameInstructionalComponent,
+    sameInstructionalLocation,
+    currentLocation,
 
     governedContractPresent,
 
@@ -33914,8 +33931,22 @@ if (
   //
   // No recovery overlay, resume wrapper, or alternate
   // pending-state identity is created.
+  const supportLocation = resolveActiveInstructionalLocation(activationState);
+  const iaSupport = ["reviseIsAbout", "strengthenReviseIsAbout"]
+    .includes(pendingForActivation.type);
   state.pending = {
     ...pendingForActivation,
+
+    instructionalSupportLocation: {
+      interactionMode: supportLocation.interactionMode,
+      frameComponent: iaSupport ? "isAbout" : supportLocation.frameComponent,
+      captureMode: iaSupport
+        ? (pendingForActivation.type === "strengthenReviseIsAbout" ? "strengthen" : "build")
+        : supportLocation.captureMode,
+      mainIdeaIndex: supportLocation.mainIdeaIndex,
+      detailMainIdeaIndex: supportLocation.detailMainIdeaIndex,
+      detailIndex: supportLocation.detailIndex,
+    },
 
     instructionalContract: {
       contractId:
