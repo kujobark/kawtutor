@@ -8144,7 +8144,6 @@ function getInstructionalSituationEvidenceHistory(
         (
           governedContractPresent &&
           governedActivationPresent
-        )
       )
     )
   );
