@@ -2284,8 +2284,8 @@ const INSTRUCTIONAL_PLAYBOOK = {
         "increaseSpecificity",
 
       thinkingMove:
-          "Address only the missing Essential Detail criterion. When the supporting relationship is established but the response relies on an unclear conversational reference, invite the student to express their own information and explanation together as one independently understandable Essential Detail. Otherwise, invite the student to make the response more specific by identifying concrete supporting information. Do not require complete sentences, repeat established thinking operations, or infer, combine, rewrite, or supply student thinking.",
-     
+          "Address only the missing Essential Detail criterion. If governed evidence identifies an exact repetition of another accepted Essential Detail beneath this Main Idea, acknowledge the existing detail and invite one different supporting piece of information. Do not change existing work, demand a different Main Idea, or treat the student's own revision target as another detail. When the supporting relationship is established but the response relies on an unclear conversational reference, invite the student to express their own information and explanation together as one independently understandable Essential Detail. Otherwise, invite the student to make the response more specific by identifying concrete supporting information. Do not require complete sentences, repeat established thinking operations, or infer, combine, rewrite, or supply student thinking.",
+      
       communicationPattern:
         "briefReassuranceThenQuestion",
 
@@ -4364,8 +4364,10 @@ function assessGuidedConstructionEvidence({
     isMetaResponse(text);
 
   const confirmedDuplicate =
-    component === "mainIdeas" &&
-    validation.diagnosis === "repeatsMainIdea";
+    (component === "mainIdeas" &&
+      validation.diagnosis === "repeatsMainIdea") ||
+    (component === "details" &&
+      validation.diagnosis === "repeatsEssentialDetail");
 
   if (
     noObservableStudentEvidence || confirmedDuplicate
@@ -4397,9 +4399,11 @@ function assessGuidedConstructionEvidence({
 
       evidenceBasis: [
         confirmedDuplicate
-          ? "duplicatesAcceptedMainIdea"
+          ? component === "details"
+            ? "duplicatesAcceptedEssentialDetail"
+            : "duplicatesAcceptedMainIdea"
           : "noObservableGuidedConstructionEvidence",
-      ],
+      ],     
     };
   }
 
@@ -15119,6 +15123,33 @@ async function validateEssentialDetailResponseGoverned(
 
       validationSource:
         "deterministic",
+    };
+  }
+
+  // Only compare other accepted details beneath this Main Idea.
+  // The caller excludes the detail currently being revised.
+  const otherEssentialDetails =
+    Array.isArray(instructionalContext?.otherEssentialDetails)
+      ? instructionalContext.otherEssentialDetails.map(cleanText).filter(Boolean)
+      : [];
+
+  const normalized = normalizeInstructionalComparisonText(response);
+
+  if (otherEssentialDetails.some(detail =>
+    normalizeInstructionalComparisonText(detail) === normalized
+  )) {
+    return {
+      valid: false,
+      componentEvidenceLevel: "substantive",
+      componentCriteriaStatus: "notSatisfied",
+      relationshipStatus: "undetermined",
+      diagnosis: "repeatsEssentialDetail",
+      relationshipEvidence: {
+        otherEssentialDetails,
+        repeatsAcceptedDetail: true,
+        readerInferenceRequired: false,
+      },
+      validationSource: "deterministic",
     };
   }
 
@@ -43065,6 +43096,19 @@ if (s.pending?.type === "confirmDetails") {
   const currentMainIdea =
     getIdeaList(s)[index] || "";
 
+  const acceptedDetails =
+    Array.isArray(s.frame.details?.[index])
+      ? s.frame.details[index]
+      : [];
+
+  const revisingDetail =
+    ["revision", "strengthen"].includes(captureMode);
+
+  const otherEssentialDetails =
+    acceptedDetails.filter((detail, position) =>
+      !revisingDetail || position !== detailIndex
+    ).map(cleanText).filter(Boolean);
+
   const detailValidation =
     await validateEssentialDetailResponseGoverned(
       text,
@@ -43075,6 +43119,8 @@ if (s.pending?.type === "confirmDetails") {
 
         isAbout:
           s.frame.isAbout || "",
+
+        otherEssentialDetails,
       }
     );
 
