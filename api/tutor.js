@@ -40655,11 +40655,29 @@ const sameSoWhatRevisionActivity =
   (currentPending.awaitingRevision === true) ===
     (replacementPending.awaitingRevision === true);
 
+// Raw pending fields may omit indices that are already resolved by the
+// authoritative capture location (for example, the next Essential Detail).
+const currentCaptureLocation = resolveActiveInstructionalLocation(state);
+const replacementCaptureLocation = resolveActiveInstructionalLocation({
+  ...state,
+  pending: replacementPending,
+});
+const sameResolvedCaptureLocation = Boolean(
+  samePendingType &&
+  currentCaptureLocation.inScope && replacementCaptureLocation.inScope &&
+  currentCaptureLocation.activity === "capture" &&
+  replacementCaptureLocation.activity === "capture" &&
+  currentCaptureLocation.captureMode &&
+  ["interactionMode", "frameComponent", "captureMode",
+   "mainIdeaIndex", "detailMainIdeaIndex", "detailIndex"]
+    .every(key => currentCaptureLocation[key] === replacementCaptureLocation[key])
+);
+
 const sameExactLocation =
   sameSoWhatRevisionActivity &&
   (guidedConstructionActive
     ? sameGuidedConstructionLocation
-    : sameRawPendingLocation);
+    : sameRawPendingLocation || sameResolvedCaptureLocation);
 
   if (sameExactLocation) {
     return {
@@ -41291,6 +41309,22 @@ function finishRedirectClarification(state, boundary, status) {
   return state;
 }
 
+// Same-location navigation is a continuation, not a fresh intervention.
+// Reuse the verified delivery without changing the pending contract.
+function resumeSameLocationIntervention(state) {
+  const delivery = getInstructionalSituationEvidenceHistory(
+    buildEvidenceState(state)
+  ).priorInstructionalDelivery;
+
+  if (!delivery) return state;
+
+  return finishRedirectClarification(
+    state,
+    { resumePrompt: delivery.studentFacingResponse },
+    "sameLocation"
+  );
+}
+
 // Only movement to a more specific validated clarification task
 // counts as progress. There are three finite clarification levels.
 function getRedirectClarificationResolutionLevel(interpretation, validation) {
@@ -41436,6 +41470,10 @@ async function executeStudentRuntime(state, message, onCaptureBoundary) {
 
   delete resolvedState
     .redirectNavigationBoundary;
+
+  if (clarificationCommit.commitStatus === "sameLocation") {
+    return resumeSameLocationIntervention(resolvedState);
+  }
 
   if (
     clarificationCommit
@@ -41590,6 +41628,10 @@ async function executeStudentRuntime(state, message, onCaptureBoundary) {
         .committedState
     );
 
+  if (redirectNavigationCommit.commitStatus === "sameLocation") {
+    return resumeSameLocationIntervention(committedState);
+  }
+    
   if (
     redirectNavigationCommit
       ?.commitStatus ===
@@ -45196,7 +45238,7 @@ const navigationClarificationOnly =
     "clarificationRequired";
 
 const navigationResume =
-  ["cancelled", "clarificationExhausted"].includes(
+  ["cancelled", "clarificationExhausted", "sameLocation"].includes(
     redirectNavigationOutcome?.status
   ) ||
   redirectNavigationBoundary?.status ===
@@ -45314,7 +45356,7 @@ if (
 }
 
 let redirectSuccessAcknowledgment =
-  redirectNavigationOutcome?.status === "cancelled"
+  ["cancelled", "sameLocation"].includes(redirectNavigationOutcome?.status)
     ? "Of course — let's keep working where we were."
     : redirectNavigationOutcome?.status === "clarificationExhausted"
       ? "I couldn't identify which part you meant, so let's stay here. You can ask to revisit another part again."
