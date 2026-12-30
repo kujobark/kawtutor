@@ -15631,11 +15631,9 @@ function validateSoWhatResponse(
   // --------------------------------------------------
   // INSUFFICIENT OBSERVABLE EVIDENCE
   //
-  // Very short responses do not provide enough observable
-  // evidence to establish synthesis.
-  //
-  // They remain eligible for instructional coaching but
-  // are not sent for semantic validation.
+  // Concise responses may contain meaningful synthesis.
+  // Mark their observable evidence as limited, then allow
+  // governed semantic assessment to evaluate the meaning.
   // --------------------------------------------------
 
   if (words.length < 4) {
@@ -15845,6 +15843,10 @@ A successful So What may take different legitimate forms, including:
 - a basic life truth.
 
 Do not require one fixed sentence structure or one predetermined conclusion.
+
+Do not impose a minimum word count or reject concise wording solely for its length. A brief insight can be meaningful if its significance is understandable and grounded in the supplied Frame.
+
+Consider the Frame as a whole, but do not require the student to list every Main Idea or Essential Detail, restate every section, or follow a prescribed rhetorical structure. A focused takeaway may be supported by the overall Frame without explicitly naming every component. Judge the student's expressed understanding, not the number of components mentioned. Do not invent a connection or significance the student did not express.
 
 Evaluate each evidence field independently.
 
@@ -16166,17 +16168,17 @@ async function validateSoWhatResponseGoverned(
   // --------------------------------------------------
   // STEP 2 — SEMANTIC EVIDENCE GATE
   //
-  // Semantic evidence is permitted only when the
-  // deterministic validator identifies substantive
-  // synthesis that requires interpretation within the
-  // completed Frame.
+  // Concise student-owned thinking may be reviewed just
+  // as substantive thinking is. Length alone cannot
+  // determine whether synthesis is meaningful.
   // --------------------------------------------------
 
   const requiresSemanticEvidence =
-    deterministicResult
-      ?.relationshipEvidence
-      ?.requiresSemanticInference ===
-    true;
+    deterministicResult?.relationshipEvidence?.requiresSemanticInference === true ||
+    (
+      deterministicResult?.componentEvidenceLevel === "limited" &&
+      deterministicResult?.diagnosis === "insufficientObservableEvidence"
+    );
 
   // --------------------------------------------------
   // STEP 3 — DETERMINISTIC FINAL RESULT
