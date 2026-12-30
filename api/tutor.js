@@ -14178,30 +14178,55 @@ can also be explained with more information.
 
 Use the nesting and hierarchical-level test:
 
-- Ask whether the response naturally belongs beneath a broader
-  organizing label already implied by the Frame.
-- If it does, classify it as an Essential Detail.
+- The Key Topic names the whole topic. The Is About explains the
+  whole topic. A Main Idea organizes one significant aspect of that
+  whole topic. An Essential Detail supports or explains a Main Idea.
 
-- Ask whether the response functions at the same hierarchical level
-  as the few major ideas needed to organize and explain the accepted
-  Key Topic and Is About statement.
+- When the Is About identifies multiple aspects, a response that
+  develops one significant aspect can be a valid Main Idea, even
+  when it uses or paraphrases words from that Is About. Distinguish
+  one aspect from a restatement of the whole topic.
 
-- A response is not a Main Idea merely because it names something
-  related to the topic, could serve as a possible category, or could
-  have several facts written beneath it.
+- A response that states a significant organizing claim can include
+  a concrete example, comparison, or illustration without becoming
+  an Essential Detail. Evaluate the complete organizing claim.
 
-- Ask whether several parallel facts, examples, conditions, actions,
-  or outcomes could sit beneath the response as one coherent section
-  AND whether that section represents a significant organizing part
-  of the whole Frame.
+- Ask whether several parallel facts, reasons, examples, conditions,
+  actions, or outcomes could directly support the response as one
+  coherent, significant section of the supplied Frame.
 
-- If the response is narrower than the level at which the significant
-  organizing ideas of the Frame belong, treat it as an Essential
-  Detail rather than promoting it to Main Idea status.
+- Classify a response as only an Essential Detail when it functions
+  as a particular instance, fact, or supporting point beneath a
+  distinct organizing idea. Do not use the Key Topic or the whole
+  Is About itself as that broader organizer, and do not invent a
+  broader hypothetical category merely to demote a valid Main Idea.
 
-- Only when the response functions as one of the significant
-  organizing sections of this specific Frame may it function as a
-  Main Idea.
+- Related wording alone does not establish repetition of the whole
+  Is About. A response must contribute a meaningful organizing
+  distinction, not merely paraphrase the whole topic or duplicate
+  another accepted Main Idea.
+
+Example:
+Key Topic: Community gardens
+Is About: How community gardens improve access to food and help
+neighbors connect.
+
+Valid Main Idea:
+- Community gardens improve access to fresh food.
+- Gardens make fresh food more accessible, including for families
+  who live far from grocery stores.
+
+Each is a valid organizer when considered separately, not two
+distinct Main Ideas within the same Frame.
+
+Essential Detail beneath that organizer:
+- One neighborhood garden donated twenty baskets of vegetables.
+
+Restatement of the whole Is About, not a Main Idea:
+- Community gardens improve food access and help neighbors connect.
+
+Only classify a response as a Main Idea when it functions as a significant
+organizing section of this specific Frame.
 
 For contributing-factor Frames, distinguish the broad factor from
 one manifestation of that factor.
