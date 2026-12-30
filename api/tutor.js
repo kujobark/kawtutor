@@ -42749,6 +42749,17 @@ if (s.pending?.type === "confirmMainIdeas") {
   }
 
     if (s.pending?.type === "collectAnotherMainIdea") {
+    const normalized = cleanText(msg).toLowerCase();
+
+    // Declining is available after the two required Main Ideas.
+    // Keep accepted work and return to the existing checkpoint.
+    if (
+      getIdeaList(s).length >= 2 &&
+      (isNegative(normalized) || normalized === "2")
+    ) {
+      s.pending = { type: "confirmMainIdeas" };
+      return s;
+    }
     await applyMainIdeaCapture(
       s,
       msg,
