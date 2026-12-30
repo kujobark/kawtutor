@@ -34002,6 +34002,22 @@ if (
     );
   }
 
+  // The additional-support endpoint pauses delivery, not the current
+  // intervention. Retain only verified memory of this exact scaffold.
+  const pausedDelivery = instructionalActivation.execution?.priorInstructionalDelivery;
+  if (additionalSupportEndpoint?.endpointStatus === "established" &&
+      pausedDelivery &&
+      pausedDelivery.contractId === instructionalActivation.contractId &&
+      pausedDelivery.thinkingMove === instructionalActivation.execution.thinkingMove &&
+      pausedDelivery.progressiveSupportStage === 3 &&
+      pausedDelivery.guidedConstructionStep === instructionalActivation.execution.guidedConstructionStep) {
+    pendingForActivation.instructionalDelivery = {
+      artifactType: "instructionalDelivery",
+      version: "1.0",
+      ...structuredClone(pausedDelivery),
+    };
+  }
+
   // Preserve the real instructional location directly.
   //
   // No recovery overlay, resume wrapper, or alternate
@@ -41736,6 +41752,15 @@ const endpointResumption =
 if (
   endpointResumption?.resumed === true
 ) {
+  const delivery = getInstructionalSituationEvidenceHistory(
+    buildEvidenceState(s)
+  ).priorInstructionalDelivery;
+
+  if (delivery?.progressiveSupportStage === 3 &&
+      delivery.guidedConstructionStep === endpointResumption.guidedConstructionStep) {
+    s.turnGuidedConstructionResumptionPrompt = delivery.studentFacingResponse;
+  }
+
   return s;
 }
   
@@ -45197,6 +45222,9 @@ const instructionalActivation =
 
 // Turn-local communication never becomes persisted instructional state.
 delete state.turnInstructionalActivation;
+  const resumedInterventionPrompt =
+  state?.turnGuidedConstructionResumptionPrompt || "";
+delete state.turnGuidedConstructionResumptionPrompt;
 
 const additionalSupportEndpoint =
   state?.pending
@@ -45253,9 +45281,12 @@ const preservedNavigationPrompt =
       )
     : "";
 
+const preservedInterventionPrompt =
+  preservedNavigationPrompt || resumedInterventionPrompt;
+
 const instructionalResponse =
   !navigationClarificationOnly &&
-  !preservedNavigationPrompt &&
+  !preservedInterventionPrompt &&
   !additionalSupportResponse &&
   instructionalActivation
     ? await getInstructionalResponse(
@@ -45270,7 +45301,7 @@ const instructionalResponse =
 if (
   instructionalActivation &&
   !navigationClarificationOnly &&
-  !preservedNavigationPrompt &&
+  !preservedInterventionPrompt &&
   !additionalSupportResponse &&
   !instructionalResponse
 ) {
@@ -45283,13 +45314,12 @@ const normalNextQ =
   navigationClarificationOnly
     ? null
     : additionalSupportResponse ||
-      preservedNavigationPrompt ||
+      preservedInterventionPrompt ||
       (
         instructionalActivation
           ? instructionalResponse
           : computeNextQuestion(state)
       );
-
 let redirectBoundaryResponse =
   null;
 
@@ -45460,8 +45490,9 @@ if (
       let reply =
         enforceSingleQuestion(nextQ);
 
-    if (state.settings.languageLocked && state.settings.language !== "en") {
-      reply = await translateQuestionViaLLM(reply, state.settings.languageName || "the target language");
+if (state.settings.languageLocked && state.settings.language !== "en" &&
+    !resumedInterventionPrompt) {
+    reply = await translateQuestionViaLLM(reply, state.settings.languageName || "the target language");
     }
 
     if (message) appendTurn(state, "Student", message);
