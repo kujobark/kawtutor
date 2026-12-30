@@ -2284,7 +2284,7 @@ const INSTRUCTIONAL_PLAYBOOK = {
         "increaseSpecificity",
 
       thinkingMove:
-          "Address only the missing Essential Detail criterion. If governed evidence identifies an exact repetition of another accepted Essential Detail beneath this Main Idea, acknowledge the existing detail and invite one different supporting piece of information. Do not change existing work, demand a different Main Idea, or treat the student's own revision target as another detail. When the supporting relationship is established but the response relies on an unclear conversational reference, invite the student to express their own information and explanation together as one independently understandable Essential Detail. Otherwise, invite the student to make the response more specific by identifying concrete supporting information. Do not require complete sentences, repeat established thinking operations, or infer, combine, rewrite, or supply student thinking.",
+          "Address only the missing Essential Detail criterion. If governed evidence identifies an exact repetition of another accepted Essential Detail beneath this Main Idea, acknowledge the existing detail and invite one different supporting piece of information. Do not change existing work, demand a different Main Idea, or treat the student's own revision target as another detail. When the supporting relationship is established but the response relies on an unclear conversational reference or earlier unaccepted student contributions, acknowledge the student's own contributing ideas and invite the student to express their information and explanation together as one independently understandable Essential Detail. Treat the same-task detailContinuity evidence as read-only and do not combine it for the student. Do not request restatement if the contribution is already independently sufficient. Otherwise, invite the student to make the response more specific by identifying concrete supporting information. Do not require complete sentences, repeat established thinking operations, or infer, combine, rewrite, or supply student thinking.",
       
       communicationPattern:
         "briefReassuranceThenQuestion",
@@ -14739,10 +14739,15 @@ const isAbout =
   );
 
   const acceptedOtherEssentialDetails =
-  Array.isArray(instructionalContext?.otherEssentialDetails)
-    ? instructionalContext.otherEssentialDetails.map(cleanText).filter(Boolean)
-    : [];
-  
+    Array.isArray(instructionalContext?.otherEssentialDetails)
+      ? instructionalContext.otherEssentialDetails.map(cleanText).filter(Boolean)
+      : [];
+
+  const priorUnacceptedContributions =
+    Array.isArray(instructionalContext?.priorUnacceptedContributions)
+      ? instructionalContext.priorUnacceptedContributions.map(cleanText).filter(Boolean).slice(-3)
+      : [];
+
   if (
     !studentResponse ||
     !acceptedMainIdea
@@ -14778,6 +14783,8 @@ The accepted Main Idea, other accepted Essential Details beneath that Main Idea 
 Other accepted Essential Details are read-only student-owned context, not part of the new response. Use them only to identify an unambiguous referent, subject, or situation already established beneath the same Main Idea and to understand the student's actual new contribution. Do not import their explanation into the new detail, combine their wording with the new response, or assume a missing supporting relationship. If several referents are plausible and the difference matters, do not infer which one the student intended. The current response must itself communicate identifiable supporting information. A concise continuation may be sufficient when its referent is clear within the accepted Frame.
 
 Determine only whether the student's response functions as one valid Essential Detail supporting that Main Idea.
+
+Earlier unaccepted student contributions, when supplied, belong to the same current Essential Detail task. They are read-only context, not accepted Frame evidence and not text to save. Use them to recognize whether the current student response answers a follow-up about their own prior idea. Never combine, rewrite, or import their wording into the current response. If the current response itself expresses the supporting relationship but relies on an earlier unaccepted contribution for independent meaning, report the observable relationship honestly and set functionsAsEssentialDetail to false. This allows the existing instructional contract to invite the student to express their own thinking together. If the current response is already independently sufficient within the accepted Frame, do not require a further restatement. A clarification request, agreement, or refusal is not component evidence.
 
 A valid Essential Detail:
 - directly supports, explains, illustrates, demonstrates, or provides evidence for the accepted Main Idea;
@@ -14861,6 +14868,9 @@ Accepted Main Idea:
 
 Other accepted Essential Details beneath this Main Idea (read-only):
 ${JSON.stringify(acceptedOtherEssentialDetails, null, 2)}
+
+Earlier unaccepted student contributions at this same task (read-only; not part of the Frame):
+${JSON.stringify(priorUnacceptedContributions, null, 2)}
 
 Student's proposed Essential Detail:
 "${studentResponse}"
@@ -42770,6 +42780,7 @@ if (s.pending?.type === "confirmMainIdeas") {
       s.pending = { type: "confirmMainIdeas" };
       return s;
     }
+
     await applyMainIdeaCapture(
       s,
       msg,
@@ -43042,22 +43053,6 @@ if (s.pending?.type === "confirmDetails") {
     const rawDetail =
     cleanText(msg);
 
-  const priorRelationshipRepairActive =
-  s?.pending
-    ?.instructionalContract
-    ?.contractId ===
-    "ED-RNR-001";
-
-  const originalAttemptedDetail =
-    priorRelationshipRepairActive
-      ? correctObviousStudentSpelling(
-          s?.pending
-            ?.instructionalFinding
-            ?.evidence
-            ?.attemptedDetail || ""
-      )
-    : "";
-    
   const observationReport =
     s?.observationReport &&
     typeof s.observationReport ===
@@ -43120,6 +43115,33 @@ if (s.pending?.type === "confirmDetails") {
   const currentMainIdea =
     getIdeaList(s)[index] || "";
 
+  // Keep only observed student contributions from this exact
+  // unfinished Essential Detail task. No transcript reconstruction.
+  const continuityLocation = {
+    interactionMode: s.interactionMode,
+    keyTopic: cleanText(s.frame?.keyTopic),
+    isAbout: cleanText(s.frame?.isAbout),
+    currentMainIdea: cleanText(currentMainIdea),
+    mainIdeaIndex: index,
+    detailIndex,
+    captureMode,
+  };
+
+  const priorFinding = s?.pending?.instructionalFinding;
+  const priorContinuity = priorFinding?.evidence?.detailContinuity;
+  const priorLocation = priorContinuity?.location;
+  const sameContinuityLocation =
+    priorFinding?.frameComponent === "details" &&
+    priorLocation &&
+    Object.keys(continuityLocation).every(key =>
+      priorLocation[key] === continuityLocation[key]
+    );
+
+  const priorUnacceptedContributions =
+    sameContinuityLocation && Array.isArray(priorContinuity.contributions)
+      ? priorContinuity.contributions.map(cleanText).filter(Boolean).slice(-3)
+      : [];
+
   const acceptedDetails =
     Array.isArray(s.frame.details?.[index])
       ? s.frame.details[index]
@@ -43145,8 +43167,36 @@ if (s.pending?.type === "confirmDetails") {
           s.frame.isAbout || "",
 
         otherEssentialDetails,
+        priorUnacceptedContributions,
       }
     );
+
+  // Retain only observed student-owned component evidence.
+  // Interaction-only, no-evidence, and duplicate turns add nothing.
+  const usableContribution =
+    ["limited", "substantive"].includes(detailValidation.componentEvidenceLevel) &&
+    !["repeatsEssentialDetail", "repeatsMainIdea"].includes(detailValidation.diagnosis) &&
+    observedContributionText &&
+    rawDetail.toLowerCase().includes(observedContributionText.toLowerCase()) &&
+    !isStuckMessage(observedContributionText) &&
+    !isWeakFrameResponse(observedContributionText) &&
+    !isMetaResponse(observedContributionText) &&
+    !(
+      Array.isArray(observationReport?.observations) &&
+      observationReport.observations.some(observation =>
+        interactionOnlyCategories.has(cleanText(observation?.category)) &&
+        cleanText(observation?.evidenceText).toLowerCase() ===
+          observedContributionText.toLowerCase()
+      )
+    );
+
+  const detailContinuity = {
+    location: continuityLocation,
+    contributions: [...new Set([
+      ...priorUnacceptedContributions,
+      ...(usableContribution ? [observedContributionText] : []),
+    ])].slice(-3),
+  };
 
   const instructionalFinding = {
     ...buildComponentInstructionalFinding({
@@ -43172,6 +43222,8 @@ if (s.pending?.type === "confirmDetails") {
           detailIndex,
 
         captureMode,
+
+        detailContinuity,
 
         previousDetail:
           s.frame.details
