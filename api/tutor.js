@@ -2225,7 +2225,7 @@ const INSTRUCTIONAL_PLAYBOOK = {
         "clarifyConnection",
 
       thinkingMove:
-        "Reference the student's observable idea without claiming that it already supports the accepted Main Idea, then invite the student to explain how the idea connects to and supports that Main Idea. Do not supply the connection or generate a replacement Essential Detail.",
+        "Reference the student's observable idea without claiming that it already supports the accepted Main Idea. If relationshipEvidence.detailRepairFocus is scopeClarification, acknowledge the specific idea the student actually provided and ask how it fits the accepted Main Idea's stated scope, rather than treating specificity as the problem or widening the Main Idea on the student's behalf. If a specific aspect has become clearer across the same-task detailContinuity history, acknowledge that observable clarification without claiming acceptance. Otherwise invite the student to explain the missing supporting connection. Ask one question about the relevant gap. Do not supply the connection or generate a replacement Essential Detail.",
 
       communicationPattern:
         "acknowledgeThenQuestion",
@@ -2293,7 +2293,7 @@ const INSTRUCTIONAL_PLAYBOOK = {
         "increaseSpecificity",
 
       thinkingMove:
-          "Address only the missing Essential Detail criterion. If governed evidence identifies an exact repetition of another accepted Essential Detail beneath this Main Idea, acknowledge the existing detail and invite one different supporting piece of information. Do not change existing work, demand a different Main Idea, or treat the student's own revision target as another detail. When the supporting relationship is established but the response relies on an unclear conversational reference or earlier unaccepted student contributions, acknowledge the student's own contributing ideas and invite the student to express their information and explanation together as one independently understandable Essential Detail. Treat the same-task detailContinuity evidence as read-only and do not combine it for the student. Do not request restatement if the contribution is already independently sufficient. Otherwise, invite the student to make the response more specific by identifying concrete supporting information. Do not require complete sentences, repeat established thinking operations, or infer, combine, rewrite, or supply student thinking.",
+          "Address only the missing Essential Detail criterion. If governed evidence identifies an exact repetition or confidently established paraphrase of another accepted Essential Detail beneath this Main Idea (detailRepairFocus distinctContribution), acknowledge that the student has already expressed that supporting point and invite one meaningfully different supporting piece of information. Do not claim duplication without the governed finding or compare the detail being revised to itself. Do not change existing work, demand a different Main Idea, or treat the student's own revision target as another detail. When the supporting relationship is established but the response relies on an unclear conversational reference or earlier unaccepted student contributions, acknowledge the student's own contributing ideas and invite the student to express their information and explanation together as one independently understandable Essential Detail. Treat the same-task detailContinuity evidence as read-only and do not combine it for the student. Do not request restatement if the contribution is already independently sufficient. If detailRepairFocus is specificInformation, acknowledge the relationship already established and invite one concrete supporting fact, example, or explanation without asking the student to establish that relationship again. If the evidence is otherwise undetermined, invite the student to clarify their own contribution without asserting a specific deficiency not established by the finding. Do not require complete sentences, repeat established thinking operations, or infer, combine, rewrite, or supply student thinking.",
       
       communicationPattern:
         "briefReassuranceThenQuestion",
@@ -13591,7 +13591,13 @@ async function getIsAboutSemanticEvidence(
 
 The accepted Key Topic and the student's proposed Is About statement will be provided.
 
-Determine only whether the student's statement expresses what the whole Key Topic is about using different words.
+Determine only whether the student's response, read with its accepted Key Topic, communicates an understandable explanation of what the whole topic is about using the student's own words.
+
+Assess meaning and coherence, not presentation. Read all parts of the response together. A concise phrase, numbered or bulleted response, multiple related aspects, or an ordinary sentence may all express sufficient whole-topic meaning. A list is neither automatically sufficient nor automatically deficient. The reader must be able to recognize how the parts collectively describe the topic without inventing a missing relationship or explanation. Do not require the student to transform a coherent list into a sentence, combine Key Topic and Is About into a thesis, or use a minimum number of words.
+
+Distinguish material gaps from optional refinement: a meaningful but general explanation that already conveys the whole topic may be sufficient even if it could be clearer, more precise, or better organized later. Mark semanticEquivalent false when the actual meaning is circular, merely names the topic, gives disconnected fragments with no understandable whole-topic meaning, or explains only one isolated part without explaining the whole. Do not mark it false merely because further refinement is possible. Do not invent a bridge between disconnected thoughts.
+
+For illustration, with a Key Topic about factors that maintain a healthy garden, a response naming sunlight for growth and water for plant survival may communicate a coherent account even as two phrases. A disconnected list of plant names or one observation about a single leaf is not automatically a whole-topic explanation. Judge the actual supplied topic and words, never match an example literally.
 
 Rules:
 - Do not rewrite the student's response.
@@ -13609,7 +13615,7 @@ Rules:
   Student's proposed Is About response:
   "${studentResponse}"
     
-  Interpret the student's response only as the completion of this Frame sentence:
+  Read the response in relation to the accepted Key Topic. The following Frame sentence is a meaning lens, not a grammar or sentence-format test:
     
   "${acceptedKeyTopic} is about ${studentResponse}"
     
@@ -14860,6 +14866,9 @@ const isAbout =
       confidence:
         0,
 
+      distinctFromOtherEssentialDetails: null,
+      scopeMismatch: null,
+
       source:
         "notRequested",
     };
@@ -14869,7 +14878,7 @@ const isAbout =
 
 The accepted Main Idea, other accepted Essential Details beneath that Main Idea (if available), and the student's proposed Essential Detail will be provided.
 
-Other accepted Essential Details are read-only student-owned context, not part of the new response. Use them only to identify an unambiguous referent, subject, or situation already established beneath the same Main Idea and to understand the student's actual new contribution. Do not import their explanation into the new detail, combine their wording with the new response, or assume a missing supporting relationship. If several referents are plausible and the difference matters, do not infer which one the student intended. The current response must itself communicate identifiable supporting information. A concise continuation may be sufficient when its referent is clear within the accepted Frame.
+Other accepted Essential Details are read-only student-owned context, not part of the new response. Use them to identify an unambiguous referent, subject, or situation already established beneath the same Main Idea, understand the student's actual new contribution, and compare that contribution for meaningful distinctness. Do not import their explanation into the new detail, combine their wording with the new response, or assume a missing supporting relationship. If several referents are plausible and the difference matters, do not infer which one the student intended. The current response must itself communicate identifiable supporting information. A concise continuation may be sufficient when its referent is clear within the accepted Frame.
 
 Determine only whether the student's response functions as one valid Essential Detail supporting that Main Idea.
 
@@ -14877,25 +14886,26 @@ Earlier unaccepted student contributions, when supplied, belong to the same curr
 
 A valid Essential Detail:
 - directly supports, explains, illustrates, demonstrates, or provides evidence for the accepted Main Idea;
-- makes the supporting relationship understandable from the student's response itself rather than requiring the reader to infer the connection from the surrounding Frame;
+- makes the supporting relationship directly intelligible to a reasonable reader when the response is read under its accepted Main Idea; the Frame identifies context but must not supply missing substantive reasoning;
 - communicates identifiable supporting information without relying on unresolved references to earlier conversational responses; concise words and phrases remain acceptable when their meaning is clear within the Frame;
 - adds concrete information that is more specific than the Main Idea;
 - helps the reader understand how, why, when, where, what happened, what resulted, what example demonstrates the idea, or what evidence supports it;
 - can function as a fact, example, observation, explanation, event, condition, action, result, or piece of evidence;
 - does not merely repeat, shorten, or make a more general statement about the Main Idea;
+- makes a meaningfully distinct supporting contribution beyond other accepted Essential Details beneath this same Main Idea;
 - does not function primarily as a separate major organizing Main Idea.
 
 Relationship test:
-- supportsMainIdea must be true only when the student's response itself communicates how the proposed Essential Detail supports, explains, illustrates, demonstrates, or provides evidence for the accepted Main Idea.
-- A response may be clearly related to the Main Idea while still leaving the supporting relationship unstated.
-- Do not use the surrounding Frame context to supply a connection the student did not express.
-- If a reasonable reader must infer why the detail supports the Main Idea, supportsMainIdea must be false.
+- supportsMainIdea must be true only when the response itself gives information that directly explains, illustrates, demonstrates, or provides evidence for the accepted Main Idea as a reasonable reader would understand it in the Frame.
+- Distinguish ordinary reading in context from inventing a missing substantive bridge. The parent can identify the subject, referent, category, or scope. A directly intelligible concrete example, reason, condition, comparison, or consequence need not repeat the parent claim or explicitly state why it supports the claim. A reader may understand a clear instance of the parent without a redundant explanatory sentence.
+- If the relationship requires a new substantive assumption, causal step, comparison, or explanation not present in the student's words, supportsMainIdea must be false. Mere topical relevance, an assertion that something was influenced without saying how when that influence is the missing information, or an internal causal relation unrelated to the parent is not enough.
 - The student does not need to use a particular connector word such as "because," "shows," or "supports"; the relationship may be expressed naturally in any wording.
+- For example, under "Road repairs delayed the morning commute," "Traffic was stopped for twenty minutes at the blocked intersection" gives a directly intelligible instance of the delay. "I left home at seven" is related to the commute but does not establish the role of road repairs. Do not require the former to repeat the parent or accept the latter by inventing the connection.
 
 supportingRelationshipExpressed test:
-- supportingRelationshipExpressed is true only when the student's own words communicate enough of the connection for a reasonable reader to understand how the proposed Essential Detail supports or explains the accepted Main Idea.
-- It must be false when the response is merely relevant to the Main Idea or contains an internal cause-and-effect relationship but still requires an additional unstated bridge to the Main Idea.
-- Do not infer or supply that missing bridge from the surrounding Frame.
+- supportingRelationshipExpressed is true only when the student's own words communicate enough information for the supporting relationship to be directly intelligible under the accepted Main Idea. A clear example, outcome, observation, or consequence may express that relationship without an explicit connective sentence.
+- It must be false when the response is merely relevant to the Main Idea or contains an internal cause-and-effect relationship but still requires an additional unstated substantive bridge to the Main Idea.
+- Do not infer or supply that missing bridge. Do not demand redundant restatement when the relationship is already directly intelligible.
 - The supporting relationship may be expressed using different vocabulary from the Main Idea; exact word overlap is not required.
 - Example: "Notifications and messages can make it hard to disconnect." contains a relationship inside the detail, but it does not yet explain how being unable to disconnect supports the Main Idea "Social media can increase anxiety and stress." Therefore supportingRelationshipExpressed must be false.
 - Example: "Feeling like they always need to check notifications can keep teenagers tense and make it harder for them to relax." communicates the consequential connection in the student's own words. Therefore supportingRelationshipExpressed may be true even though it does not repeat the exact words "anxiety" or "stress."
@@ -14909,7 +14919,18 @@ Specificity test:
 - specificEnough must be false when the response merely states a broad condition, requirement, or related idea without adding concrete supporting information.
 - A response is not specific enough merely because it is related to the Main Idea.
 - Ask whether the response gives the reader new supporting information beyond what the Main Idea already communicates.
-- If the reader would still need to ask "How?", "Why?", "What specifically?", or "What evidence shows that?", specificEnough should be false.
+- An identifiable supporting fact, example, reason, consequence, or piece of evidence may be specific enough even if a teacher could invite further elaboration. Mark false only when information needed to make this particular contribution concrete and independently understandable is missing, not whenever another deeper question is possible. Never treat length, spelling, or a complete sentence as proof of specificity.
+- Judge specificity independently of the supporting relationship: a concrete example may still lack the substantive link to the accepted parent; a recognizable link may still lack concrete information.
+
+Distinctness test:
+- distinctFromOtherEssentialDetails must be true when no other accepted details are supplied or the response contributes a meaningfully different supporting fact, example, condition, reason, consequence, observation, or evidence beneath this parent.
+- Mark false only for a repetition or paraphrase of another accepted detail, including positive/negative restatements of the same point with no new supporting information. Different words alone do not make it new. Related examples or complementary explanations of the same phenomenon can each be distinct; do not classify them as duplicates solely because they share a topic, vocabulary, or conclusion.
+- Compare only the supplied accepted siblings, not the revision target or earlier unaccepted attempts. A revised version of the student's own rejected draft is not a duplicate merely because it retains its original thinking.
+
+Scope test:
+- scopeMismatch is true only when the response offers an identifiable idea about a different or unresolved substantive part of the topic, outside the accepted Main Idea's stated scope. A more specific example does not resolve a scope mismatch merely by being more specific.
+- A missing supporting bridge alone is not a scope mismatch. Do not assume a change to the parent; students may clarify their intended relationship or choose to revisit it. When a response is directly within the accepted parent's scope, report scopeMismatch false.
+- For example, under "The library offers study space for students," a specific account of children's story time may concern a different library service; do not automatically widen the parent's scope to all library programs. A concrete example of a reserved study room may clearly fit the parent.
 
 Example:
 
@@ -14939,7 +14960,7 @@ Rules:
 - Essential Details on a Frame may be concise words or phrases rather than complete sentences.
 - Do not reduce confidence merely because a valid Essential Detail is brief.
 - Confidence represents how clearly the response functions beneath the accepted Main Idea within the supplied Frame—not certainty about outside factual knowledge.
-- When all four instructional judgments are clear within the supplied Frame, confidence should normally be 0.90 or higher.
+- When the instructional judgments, including distinctness and scope, are clear within the supplied Frame, confidence should normally be 0.90 or higher.
 - Return semantic evidence only.
 - Return only the required JSON object.
 `;
@@ -15018,6 +15039,12 @@ Determine whether the student's response functions as one essential detail benea
                     "boolean",
                 },
 
+                distinctFromOtherEssentialDetails: {
+                  type: "boolean",
+                },
+                scopeMismatch: {
+                  type: "boolean",
+                },
                 confidence: {
                   type:
                     "number",
@@ -15036,6 +15063,8 @@ Determine whether the student's response functions as one essential detail benea
               "functionsAsEssentialDetail",
               "specificEnough",
               "introducesSeparateMainIdea",
+              "distinctFromOtherEssentialDetails",
+              "scopeMismatch",
               "confidence",
             ],
             },
@@ -15093,8 +15122,18 @@ Determine whether the student's response functions as one essential detail benea
         parsed.introducesSeparateMainIdea ===
         true,
 
+      distinctFromOtherEssentialDetails:
+        typeof parsed.distinctFromOtherEssentialDetails === "boolean"
+          ? parsed.distinctFromOtherEssentialDetails : null,
+
+      scopeMismatch:
+        typeof parsed.scopeMismatch === "boolean"
+          ? parsed.scopeMismatch : null,
+
       confidence:
-        Number.isFinite(confidence)
+        Number.isFinite(confidence) &&
+        typeof parsed.distinctFromOtherEssentialDetails === "boolean" &&
+        typeof parsed.scopeMismatch === "boolean" 
           ? Math.max(
               0,
               Math.min(
@@ -15131,6 +15170,9 @@ Determine whether the student's response functions as one essential detail benea
 
       confidence:
         0,
+
+      distinctFromOtherEssentialDetails: null,
+      scopeMismatch: null,
 
       source:
         "semanticEvidenceUnavailable",
@@ -15256,6 +15298,8 @@ async function validateEssentialDetailResponseGoverned(
       relationshipEvidence: {
         otherEssentialDetails,
         repeatsAcceptedDetail: true,
+        distinctFromOtherEssentialDetails: false,
+        detailRepairFocus: "distinctContribution",
         readerInferenceRequired: false,
       },
       validationSource: "deterministic",
@@ -15283,160 +15327,79 @@ async function validateEssentialDetailResponseGoverned(
   // contract to the bounded semantic evidence.
   // --------------------------------------------------
 
-const studentExpressedRelationship =
-  deterministicResult
-    ?.relationshipEvidence
-    ?.hasRelationshipLanguage === true;
+  const trustedSemanticEvidence =
+    Number.isFinite(semanticEvidence?.confidence) &&
+    semanticEvidence.confidence >= 0.9 && semanticEvidence.confidence <= 1;
 
-const relationshipEstablished =
+  // No sibling means there is no distinctness comparison to make.
+  // With accepted siblings, require positive semantic evidence; an
+  // omitted/uncertain field cannot authorize a second contribution.
+  const distinctFromOtherEssentialDetails = otherEssentialDetails.length === 0
+    ? true
+    : typeof semanticEvidence?.distinctFromOtherEssentialDetails === "boolean"
+      ? semanticEvidence.distinctFromOtherEssentialDetails
+      : null;
 
-  semanticEvidence
-    .supportsMainIdea === true &&
+  const confirmedDuplicate =
+    trustedSemanticEvidence && distinctFromOtherEssentialDetails === false;
+  const scopeMismatch =
+    trustedSemanticEvidence && semanticEvidence?.scopeMismatch === true;
+  const separateMainIdea =
+    trustedSemanticEvidence && semanticEvidence?.introducesSeparateMainIdea === true;
+  const supportingRelationshipEstablished =
+    trustedSemanticEvidence &&
+    semanticEvidence?.supportsMainIdea === true &&
+    semanticEvidence?.supportingRelationshipExpressed === true &&
+    semanticEvidence?.introducesSeparateMainIdea === false &&
+    !scopeMismatch;
 
-  semanticEvidence
-    .supportingRelationshipExpressed === true &&
+  const accepted =
+    supportingRelationshipEstablished &&
+    semanticEvidence?.functionsAsEssentialDetail === true &&
+    semanticEvidence?.specificEnough === true &&
+    distinctFromOtherEssentialDetails === true;
 
-  semanticEvidence
-    .functionsAsEssentialDetail === true &&
-
-  semanticEvidence
-    .specificEnough === true &&
-
-  semanticEvidence
-    .introducesSeparateMainIdea === false &&
-
-  semanticEvidence
-    .confidence >= 0.9;
-  
-  // --------------------------------------------------
-  // STEP 6 — GOVERNED ACCEPTANCE
-  // --------------------------------------------------
-
-  if (relationshipEstablished) {
-    return {
-      valid:
-        true,
-
-      componentEvidenceLevel:
-        deterministicResult
-          .componentEvidenceLevel,
-
-      componentCriteriaStatus:
-        "satisfied",
-
-      relationshipStatus:
-        "established",
-
-      diagnosis:
-        null,
-
-      relationshipEvidence: {
-        ...deterministicResult
-          .relationshipEvidence,
-
-        supportsMainIdea:
-          semanticEvidence
-            .supportsMainIdea,
-
-        supportingRelationshipExpressed:
-          semanticEvidence
-            .supportingRelationshipExpressed,
-        
-        functionsAsEssentialDetail:
-          semanticEvidence
-            .functionsAsEssentialDetail,
-
-        specificEnough:
-          semanticEvidence
-            .specificEnough,
-
-        introducesSeparateMainIdea:
-          semanticEvidence
-            .introducesSeparateMainIdea,
-
-        semanticConfidence:
-          semanticEvidence.confidence,
-
-        semanticEvidenceSource:
-          semanticEvidence.source,
-
-        readerInferenceRequired:
-          false,
-      },
-
-      validationSource:
-        "deterministicWithSemanticEvidence",
-    };
-  }
-
-  // --------------------------------------------------
-  // STEP 7 — GOVERNED NON-ACCEPTANCE
-  //
-  // JavaScript determines whether the response functions
-  // as a separate Main Idea or fails to establish the
-  // required Essential Detail relationship.
-  // --------------------------------------------------
+  // An already intelligible supporting relationship is different from
+  // satisfying every criterion for acceptance. Diagnose the missing
+  // criterion without promoting the student's draft into the Frame.
+  const diagnosis = accepted ? null
+    : confirmedDuplicate ? "repeatsEssentialDetail"
+    : separateMainIdea ? "mainIdeaInsteadOfDetail"
+    : supportingRelationshipEstablished ? "insufficientObservableEvidence"
+    : "relationshipNotEstablished";
+  const detailRepairFocus = accepted ? null
+    : confirmedDuplicate ? "distinctContribution"
+    : separateMainIdea ? "separateOrganizer"
+    : scopeMismatch ? "scopeClarification"
+    : !supportingRelationshipEstablished ? "supportingRelationship"
+    : semanticEvidence?.specificEnough === false ? "specificInformation"
+    : semanticEvidence?.functionsAsEssentialDetail === false ? "independentArticulation"
+    : "componentEvidenceUndetermined";
 
   return {
-    valid:
-      false,
-
-    componentEvidenceLevel:
-      deterministicResult
-        .componentEvidenceLevel,
-
-    componentCriteriaStatus:
-      "notSatisfied",
-
-     relationshipStatus:
-      semanticEvidence.supportsMainIdea === true &&
-      semanticEvidence.supportingRelationshipExpressed === true &&
-      semanticEvidence.introducesSeparateMainIdea === false &&
-      semanticEvidence.confidence >= 0.9
-        ? "established"
-        : "notEstablished",
-
-diagnosis:
-  semanticEvidence.introducesSeparateMainIdea === true
-    ? "mainIdeaInsteadOfDetail"
-    : semanticEvidence.supportsMainIdea === true &&
-      semanticEvidence.supportingRelationshipExpressed === true &&
-      semanticEvidence.confidence >= 0.9
-        ? "insufficientObservableEvidence"
-        : "relationshipNotEstablished",
+    valid: accepted,
+    componentEvidenceLevel: deterministicResult.componentEvidenceLevel,
+    componentCriteriaStatus: accepted ? "satisfied" : "notSatisfied",
+    relationshipStatus: supportingRelationshipEstablished ? "established"
+      : confirmedDuplicate ? "undetermined" : "notEstablished",
+    diagnosis,
     relationshipEvidence: {
-      ...deterministicResult
-        .relationshipEvidence,
-
-      supportsMainIdea:
-        semanticEvidence
-          .supportsMainIdea,
-
-      supportingRelationshipExpressed:
-        semanticEvidence
-          .supportingRelationshipExpressed,
-      
-      functionsAsEssentialDetail:
-        semanticEvidence
-          .functionsAsEssentialDetail,
-
-      specificEnough:
-        semanticEvidence
-          .specificEnough,
-
-      introducesSeparateMainIdea:
-        semanticEvidence
-          .introducesSeparateMainIdea,
-
-      semanticConfidence:
-        semanticEvidence.confidence,
-
-      semanticEvidenceSource:
-        semanticEvidence.source,
+      ...deterministicResult.relationshipEvidence,
+      supportsMainIdea: semanticEvidence?.supportsMainIdea,
+      supportingRelationshipExpressed: semanticEvidence?.supportingRelationshipExpressed,
+      functionsAsEssentialDetail: semanticEvidence?.functionsAsEssentialDetail,
+      specificEnough: semanticEvidence?.specificEnough,
+      introducesSeparateMainIdea: semanticEvidence?.introducesSeparateMainIdea,
+      otherEssentialDetails,
+      distinctFromOtherEssentialDetails,
+      repeatsAcceptedDetail: confirmedDuplicate,
+      scopeMismatch,
+      detailRepairFocus,
+      semanticConfidence: semanticEvidence?.confidence ?? 0,
+      semanticEvidenceSource: semanticEvidence?.source || "semanticEvidenceUnavailable",
+      readerInferenceRequired: !supportingRelationshipEstablished,
     },
-
-    validationSource:
-      "deterministicWithSemanticEvidence",
+    validationSource: "deterministicWithSemanticEvidence",
   };
 }
 
