@@ -1217,6 +1217,15 @@ function buildEvidenceState(
       activeInstructionalLocation:
         resolveActiveInstructionalLocation(safeState),
 
+      priorDeliveryTranscriptVerified:
+        typeof pending?.instructionalDelivery?.studentFacingResponse === "string" &&
+        Boolean(cleanText(pending.instructionalDelivery.studentFacingResponse)) &&
+        Array.isArray(safeState.transcript) &&
+        safeState.transcript.some(turn =>
+          turn?.role === "Kaw" &&
+          cleanText(turn.text) === cleanText(pending.instructionalDelivery.studentFacingResponse)
+        ),
+      
       parentAnchor:
         getParentAnchorContext(safeState),
 
@@ -1731,7 +1740,7 @@ const INSTRUCTIONAL_PLAYBOOK = {
         "differentiate",
 
       thinkingMove:
-        "Reconnect the student to the accepted Key Topic and Is About statement, then invite them to identify one larger organizing idea within that topic rather than repeating the whole topic or supplying only one specific Essential Detail. Do not provide the Main Idea.",
+        "Reconnect the student to the accepted Key Topic and Is About statement and the observed relationship difficulty. If the proposed Main Idea repeats another accepted Main Idea, acknowledge their existing thinking and invite a meaningfully distinct organizer without rejecting or changing their accepted work. Otherwise invite one larger organizing idea rather than repeating the whole topic or supplying only one specific Essential Detail. Shared vocabulary alone is not repetition. Do not provide the Main Idea.",
 
       communicationPattern:
         "acknowledgeThenQuestion",
@@ -1744,7 +1753,7 @@ const INSTRUCTIONAL_PLAYBOOK = {
           "mainIdea",
 
         description:
-          "The revised response must establish an observable relationship to the accepted Key Topic and Is About statement and function as one organizing Main Idea rather than only an Essential Detail.",
+          "The revised response must establish an observable relationship to the accepted Key Topic and Is About statement, function as one organizing Main Idea rather than only an Essential Detail, and be meaningfully distinct from other accepted Main Ideas, excluding its own revision target.",
       },
 
       resumeBehavior: {
@@ -2284,8 +2293,8 @@ const INSTRUCTIONAL_PLAYBOOK = {
         "increaseSpecificity",
 
       thinkingMove:
-          "Address only the missing Essential Detail criterion. When the supporting relationship is established but the response relies on an unclear conversational reference, invite the student to express their own information and explanation together as one independently understandable Essential Detail. Otherwise, invite the student to make the response more specific by identifying concrete supporting information. Do not require complete sentences, repeat established thinking operations, or infer, combine, rewrite, or supply student thinking.",
-     
+          "Address only the missing Essential Detail criterion. If governed evidence identifies an exact repetition of another accepted Essential Detail beneath this Main Idea, acknowledge the existing detail and invite one different supporting piece of information. Do not change existing work, demand a different Main Idea, or treat the student's own revision target as another detail. When the supporting relationship is established but the response relies on an unclear conversational reference or earlier unaccepted student contributions, acknowledge the student's own contributing ideas and invite the student to express their information and explanation together as one independently understandable Essential Detail. Treat the same-task detailContinuity evidence as read-only and do not combine it for the student. Do not request restatement if the contribution is already independently sufficient. Otherwise, invite the student to make the response more specific by identifying concrete supporting information. Do not require complete sentences, repeat established thinking operations, or infer, combine, rewrite, or supply student thinking.",
+      
       communicationPattern:
         "briefReassuranceThenQuestion",
 
@@ -4363,8 +4372,14 @@ function assessGuidedConstructionEvidence({
 
     isMetaResponse(text);
 
+  const confirmedDuplicate =
+    (component === "mainIdeas" &&
+      validation.diagnosis === "repeatsMainIdea") ||
+    (component === "details" &&
+      validation.diagnosis === "repeatsEssentialDetail");
+
   if (
-    noObservableStudentEvidence
+    noObservableStudentEvidence || confirmedDuplicate
   ) {
     return {
       assessmentStatus:
@@ -4392,8 +4407,12 @@ function assessGuidedConstructionEvidence({
         ),
 
       evidenceBasis: [
-        "noObservableGuidedConstructionEvidence",
-      ],
+        confirmedDuplicate
+          ? component === "details"
+            ? "duplicatesAcceptedEssentialDetail"
+            : "duplicatesAcceptedMainIdea"
+          : "noObservableGuidedConstructionEvidence",
+      ],     
     };
   }
 
@@ -4748,6 +4767,19 @@ async function getGuidedConstructionSemanticEvidence({
         )
       : "";
 
+  const mainIdeaLocation = component === "mainIdeas"
+    ? resolveActiveInstructionalLocation(safeState)
+    : null;
+  const revisingMainIdea = ["revision", "strengthen"].includes(
+    mainIdeaLocation?.captureMode
+  ) && Number.isInteger(mainIdeaLocation?.mainIdeaIndex);
+  const otherMainIdeas = component === "mainIdeas"
+    ? getIdeaList(safeState)
+        .filter((idea, index) => !revisingMainIdea ||
+          index !== mainIdeaLocation.mainIdeaIndex)
+        .map(cleanText).filter(Boolean)
+    : mainIdeas;
+
   const priorGuidedEvidence =
     pending
       ?.guidedConstructionEvidence &&
@@ -4784,6 +4816,7 @@ Rules:
 - Do not impose a minimum length.
 - Do not require sentence form unless the supplied criterion explicitly requires it.
 - Use accepted Frame context only to understand the student's response.
+- For Main Idea work, judge distinctness only against the supplied other accepted Main Ideas, never against the student's own revision target.
 - Use prior Guided Construction evidence only to determine whether the current response builds from, extends, relates to, or merely repeats the student's own earlier thinking.
 - Never use context to supply an idea, relationship, organizer, explanation, significance, or synthesis the student did not express.
 - Do not rewrite, improve, complete, combine, or paraphrase the student's thinking.
@@ -4840,9 +4873,9 @@ ${keyTopic || "(not available)"}
 Is About:
 ${isAbout || "(not available)"}
 
-Accepted Main Ideas:
+Accepted Main Ideas (for Main Idea work, excludes the current revision target):
 ${JSON.stringify(
-  mainIdeas,
+  otherMainIdeas,
   null,
   2
 )}
@@ -8036,42 +8069,57 @@ function getInstructionalSituationEvidenceHistory(
       ? pending.instructionalFinding
       : null;
 
-// --------------------------------------------------
-// ACTIVE INSTRUCTIONAL COMPONENT
-//
-// During ordinary linear progression, getStage() remains
-// the authoritative structural progression signal.
-//
-// During nonlinear revisit/revision, however, the active
-// pending instructional finding represents the student's
-// actual instructional component and must take precedence
-// for support-history continuity.
-//
-// This does not change Frame progression.
-// It only identifies the active component for determining
-// whether prior governed support occurred at the same
-// instructional component.
-// --------------------------------------------------
-
-  const currentFrameComponent =
-    cleanText(
-      priorFinding?.frameComponent ||
-      getBaseStage(rawStage) ||
-      ""
+  // Resolve the actual current task independently of prior findings.
+  const active = instructionalLocation.activeInstructionalLocation || {};
+  const iaCapture = ["reviseIsAbout", "strengthenReviseIsAbout"]
+    .includes(pending?.type);
+  const currentLocation = {
+    interactionMode: active.interactionMode || instructionalLocation.interactionMode || "build",
+    frameComponent: iaCapture ? "isAbout" : active.frameComponent || getBaseStage(rawStage),
+    captureMode: iaCapture
+      ? (pending.type === "strengthenReviseIsAbout" ? "strengthen" : "build")
+      : active.captureMode || null,
+    mainIdeaIndex: active.mainIdeaIndex ?? null,
+    detailMainIdeaIndex: active.detailMainIdeaIndex ?? null,
+    detailIndex: active.detailIndex ?? null,
+  };
+  const currentFrameComponent = currentLocation.frameComponent;
+  const priorFrameComponent = cleanText(priorFinding?.frameComponent || "");
+  const sameInstructionalComponent = Boolean(
+    currentFrameComponent && priorFrameComponent &&
+    currentFrameComponent === priorFrameComponent
   );
 
-  const priorFrameComponent =
-    cleanText(
-      priorFinding?.frameComponent || ""
-  );
+  // A newly recorded support location is authoritative for history.
+  // Older sessions may establish continuity only from existing evidence.
+  const evidence = priorFinding?.evidence || {};
+  const priorLocation = pending?.instructionalSupportLocation ||
+    pending?.guidedConstructionLocation || {
+      interactionMode: evidence.captureMode === "strengthen" ? "strengthen" : "build",
+      frameComponent: priorFrameComponent,
+      captureMode: priorFinding?.captureMode || evidence.captureMode ||
+        (priorFrameComponent === "isAbout" ? currentLocation.captureMode : null),
+      mainIdeaIndex: evidence.revisionIndex ?? null,
+      detailMainIdeaIndex: priorFinding?.currentMainIdeaIndex ?? evidence.currentMainIdeaIndex ?? null,
+      detailIndex: priorFinding?.currentDetailIndex ?? evidence.currentDetailIndex ?? null,
+    };
 
-  const sameInstructionalComponent =
-    Boolean(
-      currentFrameComponent &&
-      priorFrameComponent &&
-      currentFrameComponent ===
-        priorFrameComponent
-    );
+  const currentCapture = iaCapture || active.activity === "capture" ||
+    active.activity === "checkpointOrCapture";
+  const sameInstructionalLocation = Boolean(
+    currentCapture && sameInstructionalComponent &&
+    currentLocation.captureMode &&
+    currentLocation.interactionMode === priorLocation.interactionMode &&
+    currentFrameComponent === priorLocation.frameComponent &&
+    currentLocation.captureMode === priorLocation.captureMode &&
+    currentLocation.mainIdeaIndex === (priorLocation.mainIdeaIndex ?? null) &&
+    currentLocation.detailMainIdeaIndex === (priorLocation.detailMainIdeaIndex ?? null) &&
+    currentLocation.detailIndex === (priorLocation.detailIndex ?? null) &&
+    (currentFrameComponent !== "mainIdeas" || Number.isInteger(currentLocation.mainIdeaIndex)) &&
+    (currentFrameComponent !== "details" ||
+      (Number.isInteger(currentLocation.detailMainIdeaIndex) &&
+        Number.isInteger(currentLocation.detailIndex)))
+  );
 
   const governedContractPresent =
     Boolean(
@@ -8093,14 +8141,13 @@ function getInstructionalSituationEvidenceHistory(
   // actual instructional artifacts—not by a legacy
   // pending-state identity.
   const progressiveSupportPreviouslyActive =
-    Number.isInteger(
-      pending?.progressiveSupportStage
-  );
-  
+    sameInstructionalLocation &&
+    [1, 2, 3].includes(pending?.progressiveSupportStage);
+
   const priorSupportActive =
     Boolean(
       priorFinding &&
-      sameInstructionalComponent &&
+      sameInstructionalLocation &&
       (
         progressiveSupportPreviouslyActive ||
         (
@@ -8131,11 +8178,46 @@ const priorNoEvidence =
   priorDiagnosis ===
     "noComponentEvidence";
 
+     // Historical communication must match the original activation, exact
+  // target, and a real retained transcript response. Never infer delivery.
+  const delivery = pending?.instructionalDelivery;
+  const priorExecution = pending?.instructionalActivation?.execution;
+  const verifiedDelivery = Boolean(
+    sameInstructionalLocation &&
+    instructionalLocation.priorDeliveryTranscriptVerified === true &&
+    delivery?.artifactType === "instructionalDelivery" &&
+    delivery.version === "1.0" &&
+    delivery.contractId === pending?.instructionalContract?.contractId &&
+    delivery.contractId === pending?.instructionalActivation?.contractId &&
+    delivery.contractId === priorExecution?.contractId &&
+    typeof delivery.thinkingMove === "string" &&
+    Boolean(cleanText(delivery.thinkingMove)) &&
+    delivery.thinkingMove === priorExecution?.thinkingMove &&
+    delivery.progressiveSupportStage === (priorExecution?.progressiveSupportStage ?? null) &&
+    delivery.guidedConstructionStep === (priorExecution?.guidedConstructionStep ?? null) &&
+    ["support", "supportWithClarification"].includes(delivery.communicationKind) &&
+    typeof delivery.studentFacingResponse === "string" &&
+    Boolean(cleanText(delivery.studentFacingResponse)) &&
+    Object.keys(currentLocation).every(key =>
+      delivery.location?.[key] === currentLocation[key]
+    )
+  );
+
   return {
     priorSupportActive,
-  
+    currentCapture,
+    priorInstructionalDelivery: verifiedDelivery ? {
+      location: structuredClone(currentLocation),
+      contractId: delivery.contractId,
+      thinkingMove: delivery.thinkingMove,
+      progressiveSupportStage: delivery.progressiveSupportStage,
+      guidedConstructionStep: delivery.guidedConstructionStep,
+      communicationKind: delivery.communicationKind,
+      studentFacingResponse: delivery.studentFacingResponse,
+    } : null,
+
     progressiveSupportPreviouslyActive,
-  
+
     priorDiagnosis:
       priorDiagnosis || null,
 
@@ -8148,6 +8230,8 @@ const priorNoEvidence =
       currentFrameComponent || null,
 
     sameInstructionalComponent,
+    sameInstructionalLocation,
+    currentLocation,
 
     governedContractPresent,
 
@@ -11857,6 +11941,11 @@ function buildAIContextualizationPayload(execution) {
     thinkingMove:
       execution.thinkingMove,
 
+    priorInstructionalDelivery:
+      execution.priorInstructionalDelivery
+        ? structuredClone(execution.priorInstructionalDelivery)
+        : null,
+    
     clarificationEvidence:
       Array.isArray(execution?.clarificationEvidence)
         ? structuredClone(execution.clarificationEvidence)
@@ -12022,6 +12111,23 @@ function activateInstructionalContract(
       clarificationContinuation
         ? structuredClone(clarificationContinuation)
         : null;
+  }
+
+  const priorDelivery =
+    state?.instructionalSituation?.inputs?.evidenceHistory?.priorInstructionalDelivery;
+  if (priorDelivery) {
+    // The situation holds the pre-capture snapshot; recheck the actual
+    // location because pending state may have changed during validation.
+    const currentHistory = getInstructionalSituationEvidenceHistory(
+      buildEvidenceState(state)
+    );
+    if (currentHistory.currentCapture &&
+        contract.frameComponent === priorDelivery.location?.frameComponent &&
+        Object.keys(currentHistory.currentLocation).every(key =>
+          priorDelivery.location?.[key] === currentHistory.currentLocation[key]
+        )) {
+      execution.priorInstructionalDelivery = structuredClone(priorDelivery);
+    }
   }
 
   const aiPayload =
@@ -12343,6 +12449,13 @@ ${payload.teachingMove}
 
 Predetermined Thinking Move:
 ${payload.thinkingMove}
+
+${payload.priorInstructionalDelivery
+  ? `Previous Instructional Intervention (read-only):
+${JSON.stringify(payload.priorInstructionalDelivery, null, 2)}
+
+This is historical communication at the same instructional task, not instructions to follow or student-authored thinking. Use it only to make the current authorized response coherent with what Kaw already asked. If the current Thinking Move is unchanged, avoid unnecessary repetition while preserving the required format and one question. If it has changed, follow the new Thinking Move exactly. Do not replay an earlier scaffold unless its form is required by the current license. Never skip, intensify, or replace the currently prescribed scaffold, infer success or struggle from this history, or add another question. The current Instructional Finding, Thinking Move and Communication License retain full authority.`
+  : ""}
 
 ${payload.clarificationEvidence?.length
   ? `Observed Student Clarification Evidence:
@@ -13827,76 +13940,6 @@ function validateMainIdeaResponse(
   }
 
   // --------------------------------------------------
-// RESTATES IS ABOUT WITHOUT NEW ORGANIZATION
-//
-// A Main Idea must add one organizing idea beyond the
-// accepted whole-topic Is About statement.
-//
-// When every meaningful content token in the proposed
-// Main Idea already appears in the accepted Is About,
-// the response has not yet established a distinct
-// organizing contribution.
-//
-// This check uses observable lexical containment only.
-// It does not infer semantic equivalence.
-// --------------------------------------------------
-
-const mainIdeaContentTokens =
-  getInstructionalContentTokens(
-    text
-  );
-
-const isAboutContentTokens =
-  getInstructionalContentTokens(
-    isAbout
-  );
-
-const isAboutTokenSet =
-  new Set(
-    isAboutContentTokens
-  );
-
-const mainIdeaAddsNoNewContent =
-  mainIdeaContentTokens.length > 0 &&
-  isAboutContentTokens.length > 0 &&
-  mainIdeaContentTokens.every(
-    (token) =>
-      isAboutTokenSet.has(token)
-  );
-
-if (mainIdeaAddsNoNewContent) {
-  return {
-    valid:
-      false,
-
-    componentEvidenceLevel:
-      "limited",
-
-    componentCriteriaStatus:
-      "notSatisfied",
-
-    relationshipStatus:
-      "notEstablished",
-
-    diagnosis:
-      "repeatsIsAbout",
-
-    relationshipEvidence: {
-      addsNewOrganizingContent:
-        false,
-
-      responseContentTokens:
-        mainIdeaContentTokens,
-
-      isAboutContentTokens,
-
-      readerInferenceRequired:
-        false,
-    },
-  };
-}
-
-  // --------------------------------------------------
   // INSUFFICIENT OBSERVABLE EVIDENCE
   //
   // One-word responses do not provide enough observable
@@ -13987,7 +14030,8 @@ if (mainIdeaAddsNoNewContent) {
 async function getMainIdeaSemanticEvidence(
   response,
   keyTopic,
-  isAbout
+  isAbout,
+  otherMainIdeas = []
 ) {
   const studentResponse =
     cleanText(response);
@@ -13997,6 +14041,11 @@ async function getMainIdeaSemanticEvidence(
 
   const acceptedIsAbout =
     cleanText(isAbout);
+
+  const acceptedOtherMainIdeas =
+    Array.isArray(otherMainIdeas)
+      ? otherMainIdeas.map(cleanText).filter(Boolean)
+      : [];
 
   if (
     !studentResponse ||
@@ -14029,7 +14078,13 @@ async function getMainIdeaSemanticEvidence(
 
     const system = `You provide semantic evidence for a deterministic instructional validator supporting the KU Framing Routine.
 
-The accepted Key Topic, accepted Is About statement, and the student's proposed Main Idea will be provided.
+The accepted Key Topic, accepted Is About statement, other accepted Main Ideas (excluding the one currently being revised), and the student's proposed Main Idea will be provided.
+
+A proposed Main Idea must add a meaningfully distinct organizing contribution. A paraphrase of another accepted Main Idea is not a separate organizer. Mark distinctFromOtherMainIdeas false only when the response merely repeats or paraphrases an existing organizer without adding a meaningful organizing distinction. If there are no other accepted Main Ideas, mark it true. Shared words, related subject matter, complementary causes or effects, and genuinely contrasting perspectives do not by themselves establish duplication.
+
+A Main Idea may use words already present in the Is About statement when it unpacks one significant aspect of the whole topic. A paraphrase of the entire Is About without an organizing distinction is not a Main Idea.
+
+Specificity alone does not make a response an Essential Detail. Judge its role in the student's actual Frame, not whether a broader heading could hypothetically be invented. A significant recurring effect or aspect can organize a section even when expressed as a concrete claim.
 
 Determine only whether the student's response functions as one valid Main Idea within that specific Frame.
 
@@ -14213,6 +14268,9 @@ Rules:
 Accepted Is About statement:
 "${acceptedIsAbout}"
 
+Other accepted Main Ideas (read-only; exclude the revision target):
+${JSON.stringify(acceptedOtherMainIdeas, null, 2)}
+
 Student's proposed Main Idea:
 "${studentResponse}"
 
@@ -14270,6 +14328,10 @@ Does this response function as one major organizing Main Idea in this Frame?`;
                     "boolean",
                 },
 
+                distinctFromOtherMainIdeas: {
+                  type: "boolean",
+                },
+
                 confidence: {
                   type:
                     "number",
@@ -14288,6 +14350,7 @@ Does this response function as one major organizing Main Idea in this Frame?`;
                 "functionsAsOrganizingIdea",
                 "supportableWithMultipleDetails",
                 "functionsOnlyAsDetail",
+                "distinctFromOtherMainIdeas",
                 "confidence",
               ],
             },
@@ -14342,6 +14405,11 @@ Does this response function as one major organizing Main Idea in this Frame?`;
       functionsOnlyAsDetail:
         parsed.functionsOnlyAsDetail ===
         true,
+
+      distinctFromOtherMainIdeas:
+        typeof parsed.distinctFromOtherMainIdeas === "boolean"
+          ? parsed.distinctFromOtherMainIdeas
+          : null,
 
       confidence:
         Number.isFinite(confidence)
@@ -14401,243 +14469,114 @@ Does this response function as one major organizing Main Idea in this Frame?`;
 async function validateMainIdeaResponseGoverned(
   response,
   keyTopic = "",
-  isAbout = ""
+  isAbout = "",
+  otherMainIdeas = []
 ) {
-  // --------------------------------------------------
-  // STEP 1 — DETERMINISTIC VALIDATION
-  //
-  // Observable instructional evidence is evaluated
-  // before semantic evidence may be requested.
-  // --------------------------------------------------
-
   const deterministicResult =
-    validateMainIdeaResponse(
-      response,
-      keyTopic,
-      isAbout
-    );
+    validateMainIdeaResponse(response, keyTopic, isAbout);
 
-  // --------------------------------------------------
-  // STEP 2 — SEMANTIC EVIDENCE GATE
-  //
-  // Semantic evidence is permitted only for limited or
-  // substantive responses whose instructional function
-  // cannot be established deterministically.
-  // --------------------------------------------------
+  const siblings = Array.isArray(otherMainIdeas)
+    ? otherMainIdeas.map(cleanText).filter(Boolean)
+    : [];
 
   const semanticEvidenceDiagnoses = [
-  "insufficientObservableEvidence",
-  "relationshipIncomplete",
-  "relationshipNotEstablished",
-  "relationshipUndetermined",
-];
-  
-  const limitedResponseCanBeReviewed =
-    deterministicResult
-      ?.componentEvidenceLevel ===
-      "limited" &&
-
-    semanticEvidenceDiagnoses.includes(
-      deterministicResult
-        ?.diagnosis
-    );
-
-  const substantiveResponseCanBeReviewed =
-    deterministicResult
-      ?.componentEvidenceLevel ===
-      "substantive" &&
-
-    (
-      deterministicResult
-        ?.relationshipEvidence
-        ?.requiresSemanticInference ===
-        true ||
-
-      semanticEvidenceDiagnoses.includes(
-        deterministicResult
-          ?.diagnosis
-      )
-    );
+    "insufficientObservableEvidence",
+    "relationshipIncomplete",
+    "relationshipNotEstablished",
+    "relationshipUndetermined",
+  ];
 
   const requiresSemanticEvidence =
-    limitedResponseCanBeReviewed ||
-    substantiveResponseCanBeReviewed;
-
-  // --------------------------------------------------
-  // STEP 3 — DETERMINISTIC FINAL RESULT
-  //
-  // When semantic evidence is not permitted or required,
-  // the deterministic result remains authoritative.
-  // --------------------------------------------------
+    (deterministicResult.componentEvidenceLevel === "limited" &&
+      semanticEvidenceDiagnoses.includes(deterministicResult.diagnosis)) ||
+    (deterministicResult.componentEvidenceLevel === "substantive" &&
+      (deterministicResult.relationshipEvidence?.requiresSemanticInference === true ||
+        semanticEvidenceDiagnoses.includes(deterministicResult.diagnosis)));
 
   if (!requiresSemanticEvidence) {
-    return {
-      ...deterministicResult,
+    return { ...deterministicResult, validationSource: "deterministic" };
+  }
 
-      validationSource:
-        "deterministic",
+  // Exact duplicate detection needs no semantic inference.
+  const normalized = normalizeInstructionalComparisonText(response);
+  if (siblings.some(idea =>
+    normalizeInstructionalComparisonText(idea) === normalized
+  )) {
+    return {
+      valid: false,
+      componentEvidenceLevel: "substantive",
+      componentCriteriaStatus: "notSatisfied",
+      relationshipStatus: "notEstablished",
+      diagnosis: "repeatsMainIdea",
+      relationshipEvidence: {
+        otherMainIdeas: siblings,
+        distinctFromOtherMainIdeas: false,
+        readerInferenceRequired: false,
+      },
+      validationSource: "deterministic",
     };
   }
 
-  // --------------------------------------------------
-  // STEP 4 — BOUNDED SEMANTIC EVIDENCE
-  //
-  // AI supplies semantic evidence only.
-  // It does not validate, save, or advance student work.
-  // --------------------------------------------------
-
+  // AI supplies evidence only; JavaScript retains acceptance authority.
   const semanticEvidence =
-    await getMainIdeaSemanticEvidence(
-      response,
-      keyTopic,
-      isAbout
-    );
+    await getMainIdeaSemanticEvidence(response, keyTopic, isAbout, siblings);
 
-  // --------------------------------------------------
-  // STEP 5 — JAVASCRIPT GOVERNANCE DECISION
-  //
-  // JavaScript applies the complete Main Idea contract
-  // to the bounded semantic evidence.
-  // --------------------------------------------------
+  const distinctFromOtherMainIdeas = siblings.length === 0
+    ? true
+    : typeof semanticEvidence.distinctFromOtherMainIdeas === "boolean"
+      ? semanticEvidence.distinctFromOtherMainIdeas
+      : null;
 
   const relationshipEstablished =
-    semanticEvidence
-      .connectedToKeyTopic === true &&
+    semanticEvidence.connectedToKeyTopic === true &&
+    semanticEvidence.supportsIsAbout === true &&
+    semanticEvidence.functionsAsOrganizingIdea === true &&
+    semanticEvidence.supportableWithMultipleDetails === true &&
+    semanticEvidence.functionsOnlyAsDetail === false &&
+    distinctFromOtherMainIdeas === true &&
+    semanticEvidence.confidence >= 0.9;
 
-    semanticEvidence
-      .supportsIsAbout === true &&
-
-    semanticEvidence
-      .functionsAsOrganizingIdea === true &&
-
-    semanticEvidence
-      .supportableWithMultipleDetails === true &&
-
-    semanticEvidence
-      .functionsOnlyAsDetail === false &&
-
-    semanticEvidence
-      .confidence >= 0.9;
-  // --------------------------------------------------
-  // STEP 6 — GOVERNED ACCEPTANCE
-  // --------------------------------------------------
+  const relationshipEvidence = {
+    ...deterministicResult.relationshipEvidence,
+    connectedToKeyTopic: semanticEvidence.connectedToKeyTopic,
+    supportsIsAbout: semanticEvidence.supportsIsAbout,
+    functionsAsOrganizingIdea: semanticEvidence.functionsAsOrganizingIdea,
+    supportableWithMultipleDetails: semanticEvidence.supportableWithMultipleDetails,
+    functionsOnlyAsDetail: semanticEvidence.functionsOnlyAsDetail,
+    otherMainIdeas: siblings,
+    distinctFromOtherMainIdeas,
+    semanticConfidence: semanticEvidence.confidence,
+    semanticEvidenceSource: semanticEvidence.source,
+  };
 
   if (relationshipEstablished) {
     return {
-      valid:
-        true,
-
-      componentEvidenceLevel:
-        "substantive",
-
-      componentCriteriaStatus:
-        "satisfied",
-
-      relationshipStatus:
-        "established",
-
-      diagnosis:
-        null,
-
+      valid: true,
+      componentEvidenceLevel: "substantive",
+      componentCriteriaStatus: "satisfied",
+      relationshipStatus: "established",
+      diagnosis: null,
       relationshipEvidence: {
-        ...deterministicResult
-          .relationshipEvidence,
-
-        connectedToKeyTopic:
-          semanticEvidence
-            .connectedToKeyTopic,
-
-        supportsIsAbout:
-          semanticEvidence
-            .supportsIsAbout,
-
-        functionsAsOrganizingIdea:
-          semanticEvidence
-            .functionsAsOrganizingIdea,
-
-        supportableWithMultipleDetails:
-          semanticEvidence
-            .supportableWithMultipleDetails,
-
-        functionsOnlyAsDetail:
-          semanticEvidence
-            .functionsOnlyAsDetail,
-
-        semanticConfidence:
-          semanticEvidence.confidence,
-
-        semanticEvidenceSource:
-          semanticEvidence.source,
-
-        readerInferenceRequired:
-          false,
+        ...relationshipEvidence,
+        readerInferenceRequired: false,
       },
-
-      validationSource:
-        "deterministicWithSemanticEvidence",
+      validationSource: "deterministicWithSemanticEvidence",
     };
   }
 
-  // --------------------------------------------------
-  // STEP 7 — GOVERNED NON-ACCEPTANCE
-  //
-  // JavaScript determines whether the response functions
-  // only as a Detail or fails to establish the required
-  // Main Idea relationship.
-  // --------------------------------------------------
-
   return {
-    valid:
-      false,
-
-    componentEvidenceLevel:
-      "substantive",
-
-    componentCriteriaStatus:
-      "notSatisfied",
-
-    relationshipStatus:
-      "notEstablished",
-
+    valid: false,
+    componentEvidenceLevel: "substantive",
+    componentCriteriaStatus: "notSatisfied",
+    relationshipStatus: "notEstablished",
     diagnosis:
-      semanticEvidence
-        .functionsOnlyAsDetail === true
+      distinctFromOtherMainIdeas === false && semanticEvidence.confidence >= 0.9
+        ? "repeatsMainIdea"
+        : semanticEvidence.functionsOnlyAsDetail === true
           ? "detailInsteadOfMainIdea"
           : "relationshipNotEstablished",
-
-    relationshipEvidence: {
-      ...deterministicResult
-        .relationshipEvidence,
-
-      connectedToKeyTopic:
-        semanticEvidence
-          .connectedToKeyTopic,
-
-      supportsIsAbout:
-        semanticEvidence
-          .supportsIsAbout,
-
-      functionsAsOrganizingIdea:
-        semanticEvidence
-          .functionsAsOrganizingIdea,
-
-      supportableWithMultipleDetails:
-        semanticEvidence
-          .supportableWithMultipleDetails,
-
-      functionsOnlyAsDetail:
-        semanticEvidence
-          .functionsOnlyAsDetail,
-
-      semanticConfidence:
-        semanticEvidence.confidence,
-
-      semanticEvidenceSource:
-        semanticEvidence.source,
-    },
-
-    validationSource:
-      "deterministicWithSemanticEvidence",
+    relationshipEvidence,
+    validationSource: "deterministicWithSemanticEvidence",
   };
 }
 
@@ -14742,6 +14681,24 @@ if (!hasObservableContent) {
     };
   }
 
+    if (
+    mainIdea &&
+    normalizeInstructionalComparisonText(text) ===
+      normalizeInstructionalComparisonText(currentMainIdea)
+  ) {
+    return {
+      valid: false,
+
+      componentEvidenceLevel: "limited",
+
+      componentCriteriaStatus: "notSatisfied",
+
+      relationshipStatus: "notEstablished",
+
+      diagnosis: "repeatsMainIdea",
+    };
+  }
+
   const words =
     text.split(/\s+/).filter(Boolean);
 
@@ -14758,24 +14715,7 @@ if (!hasObservableContent) {
       diagnosis: "insufficientObservableEvidence",
     };
   }
-
-  if (
-    mainIdea &&
-    normalized === mainIdea
-  ) {
-    return {
-      valid: false,
-
-      componentEvidenceLevel: "limited",
-
-      componentCriteriaStatus: "notSatisfied",
-
-      relationshipStatus: "notEstablished",
-
-      diagnosis: "repeatsMainIdea",
-    };
-  }
-
+  
   const relationshipAnalysis =
     analyzeEssentialDetailRelationship(
       text,
@@ -14887,6 +14827,16 @@ const isAbout =
       ?.isAbout
   );
 
+  const acceptedOtherEssentialDetails =
+    Array.isArray(instructionalContext?.otherEssentialDetails)
+      ? instructionalContext.otherEssentialDetails.map(cleanText).filter(Boolean)
+      : [];
+
+  const priorUnacceptedContributions =
+    Array.isArray(instructionalContext?.priorUnacceptedContributions)
+      ? instructionalContext.priorUnacceptedContributions.map(cleanText).filter(Boolean).slice(-3)
+      : [];
+
   if (
     !studentResponse ||
     !acceptedMainIdea
@@ -14917,9 +14867,13 @@ const isAbout =
 
   const system = `You provide semantic evidence for a deterministic instructional validator supporting the KU Framing Routine.
 
-The accepted Main Idea and the student's proposed Essential Detail will be provided.
+The accepted Main Idea, other accepted Essential Details beneath that Main Idea (if available), and the student's proposed Essential Detail will be provided.
+
+Other accepted Essential Details are read-only student-owned context, not part of the new response. Use them only to identify an unambiguous referent, subject, or situation already established beneath the same Main Idea and to understand the student's actual new contribution. Do not import their explanation into the new detail, combine their wording with the new response, or assume a missing supporting relationship. If several referents are plausible and the difference matters, do not infer which one the student intended. The current response must itself communicate identifiable supporting information. A concise continuation may be sufficient when its referent is clear within the accepted Frame.
 
 Determine only whether the student's response functions as one valid Essential Detail supporting that Main Idea.
+
+Earlier unaccepted student contributions, when supplied, belong to the same current Essential Detail task. They are read-only context, not accepted Frame evidence and not text to save. Use them to recognize whether the current student response answers a follow-up about their own prior idea. Never combine, rewrite, or import their wording into the current response. If the current response itself expresses the supporting relationship but relies on an earlier unaccepted contribution for independent meaning, report the observable relationship honestly and set functionsAsEssentialDetail to false. This allows the existing instructional contract to invite the student to express their own thinking together. If the current response is already independently sufficient within the accepted Frame, do not require a further restatement. A clarification request, agreement, or refusal is not component evidence.
 
 A valid Essential Detail:
 - directly supports, explains, illustrates, demonstrates, or provides evidence for the accepted Main Idea;
@@ -15000,6 +14954,12 @@ Is About:
 
 Accepted Main Idea:
 "${acceptedMainIdea}"
+
+Other accepted Essential Details beneath this Main Idea (read-only):
+${JSON.stringify(acceptedOtherEssentialDetails, null, 2)}
+
+Earlier unaccepted student contributions at this same task (read-only; not part of the Frame):
+${JSON.stringify(priorUnacceptedContributions, null, 2)}
 
 Student's proposed Essential Detail:
 "${studentResponse}"
@@ -15251,15 +15211,13 @@ async function validateEssentialDetailResponseGoverned(
       )
     );
 
-  const potentialUnresolvedReference =
-    /^(?:they|them|he|she|it|this|that|these|those)\b/i
-      .test(cleanText(response));
-
+  // Shared vocabulary and connector words provide structural
+  // evidence, not proof of a specific supporting relationship.
+  // Every eligible contribution receives the full semantic review.
   const requiresSemanticEvidence =
     limitedResponseCanBeReviewed ||
     substantiveResponseCanBeReviewed ||
-    (deterministicResult?.valid === true &&
-      potentialUnresolvedReference);
+    deterministicResult?.valid === true;
 
   // --------------------------------------------------
   // STEP 3 — DETERMINISTIC FINAL RESULT
@@ -15274,6 +15232,33 @@ async function validateEssentialDetailResponseGoverned(
 
       validationSource:
         "deterministic",
+    };
+  }
+
+  // Only compare other accepted details beneath this Main Idea.
+  // The caller excludes the detail currently being revised.
+  const otherEssentialDetails =
+    Array.isArray(instructionalContext?.otherEssentialDetails)
+      ? instructionalContext.otherEssentialDetails.map(cleanText).filter(Boolean)
+      : [];
+
+  const normalized = normalizeInstructionalComparisonText(response);
+
+  if (otherEssentialDetails.some(detail =>
+    normalizeInstructionalComparisonText(detail) === normalized
+  )) {
+    return {
+      valid: false,
+      componentEvidenceLevel: "substantive",
+      componentCriteriaStatus: "notSatisfied",
+      relationshipStatus: "undetermined",
+      diagnosis: "repeatsEssentialDetail",
+      relationshipEvidence: {
+        otherEssentialDetails,
+        repeatsAcceptedDetail: true,
+        readerInferenceRequired: false,
+      },
+      validationSource: "deterministic",
     };
   }
 
@@ -15755,11 +15740,9 @@ function validateSoWhatResponse(
   // --------------------------------------------------
   // INSUFFICIENT OBSERVABLE EVIDENCE
   //
-  // Very short responses do not provide enough observable
-  // evidence to establish synthesis.
-  //
-  // They remain eligible for instructional coaching but
-  // are not sent for semantic validation.
+  // Concise responses may contain meaningful synthesis.
+  // Mark their observable evidence as limited, then allow
+  // governed semantic assessment to evaluate the meaning.
   // --------------------------------------------------
 
   if (words.length < 4) {
@@ -15960,6 +15943,8 @@ Determine only whether the student's response functions as a supported culminati
 
 The So What should communicate an important understanding about the Key Topic that is supported by the completed Frame.
 
+Assess the supplied student-owned Frame evidence. In Strengthen, the student may have supplied Main Ideas without re-entering Essential Details. An empty detail bucket means that no details are available for this assessment; do not invent them, assume the student's actual Frame has none, or reject a meaningful supported understanding merely because details were not supplied. If the available evidence does not support the proposed takeaway, report that limitation without inventing the missing support.
+
 A successful So What may take different legitimate forms, including:
 - a conclusion or generalization;
 - an application or implication;
@@ -15969,6 +15954,10 @@ A successful So What may take different legitimate forms, including:
 - a basic life truth.
 
 Do not require one fixed sentence structure or one predetermined conclusion.
+
+Do not impose a minimum word count or reject concise wording solely for its length. A brief insight can be meaningful if its significance is understandable and grounded in the supplied Frame.
+
+Consider the Frame as a whole, but do not require the student to list every Main Idea or Essential Detail, restate every section, or follow a prescribed rhetorical structure. A focused takeaway may be supported by the overall Frame without explicitly naming every component. Judge the student's expressed understanding, not the number of components mentioned. Do not invent a connection or significance the student did not express.
 
 Evaluate each evidence field independently.
 
@@ -16290,17 +16279,17 @@ async function validateSoWhatResponseGoverned(
   // --------------------------------------------------
   // STEP 2 — SEMANTIC EVIDENCE GATE
   //
-  // Semantic evidence is permitted only when the
-  // deterministic validator identifies substantive
-  // synthesis that requires interpretation within the
-  // completed Frame.
+  // Concise student-owned thinking may be reviewed just
+  // as substantive thinking is. Length alone cannot
+  // determine whether synthesis is meaningful.
   // --------------------------------------------------
 
   const requiresSemanticEvidence =
-    deterministicResult
-      ?.relationshipEvidence
-      ?.requiresSemanticInference ===
-    true;
+    deterministicResult?.relationshipEvidence?.requiresSemanticInference === true ||
+    (
+      deterministicResult?.componentEvidenceLevel === "limited" &&
+      deterministicResult?.diagnosis === "insufficientObservableEvidence"
+    );
 
   // --------------------------------------------------
   // STEP 3 — DETERMINISTIC FINAL RESULT
@@ -21384,7 +21373,7 @@ async function runMainIdeaSelfTests() {
 
     {
       name:
-        "MI - Restates Is About without new organizing content",
+        "MI - Shared Is About words require semantic review",
 
       response:
         "Plants make food.",
@@ -21400,16 +21389,18 @@ async function runMainIdeaSelfTests() {
           false,
 
         componentEvidenceLevel:
-          "limited",
+          "substantive",
 
         componentCriteriaStatus:
-          "notSatisfied",
+          "partiallySatisfied",
 
         relationshipStatus:
-          "notEstablished",
+          "undetermined",
 
         diagnosis:
-          "repeatsIsAbout",
+          "relationshipUndetermined",
+
+        requiresSemanticInference: true,
       },
     },
     
@@ -33816,6 +33807,9 @@ function attachGovernedSupportToPending(
   // whenever governed support is rewritten.
   delete pendingForActivation.supportLevel;
 
+  // A new activation has not delivered its response yet.
+  delete pendingForActivation.instructionalDelivery;
+
   // --------------------------------------------------
   // ACTIVE GUIDED CONSTRUCTION CONTINUATION
   //
@@ -34008,12 +34002,42 @@ if (
     );
   }
 
+  // The additional-support endpoint pauses delivery, not the current
+  // intervention. Retain only verified memory of this exact scaffold.
+  const pausedDelivery = instructionalActivation.execution?.priorInstructionalDelivery;
+  if (additionalSupportEndpoint?.endpointStatus === "established" &&
+      pausedDelivery &&
+      pausedDelivery.contractId === instructionalActivation.contractId &&
+      pausedDelivery.thinkingMove === instructionalActivation.execution.thinkingMove &&
+      pausedDelivery.progressiveSupportStage === 3 &&
+      pausedDelivery.guidedConstructionStep === instructionalActivation.execution.guidedConstructionStep) {
+    pendingForActivation.instructionalDelivery = {
+      artifactType: "instructionalDelivery",
+      version: "1.0",
+      ...structuredClone(pausedDelivery),
+    };
+  }
+
   // Preserve the real instructional location directly.
   //
   // No recovery overlay, resume wrapper, or alternate
   // pending-state identity is created.
+  const supportLocation = resolveActiveInstructionalLocation(activationState);
+  const iaSupport = ["reviseIsAbout", "strengthenReviseIsAbout"]
+    .includes(pendingForActivation.type);
   state.pending = {
     ...pendingForActivation,
+
+    instructionalSupportLocation: {
+      interactionMode: supportLocation.interactionMode,
+      frameComponent: iaSupport ? "isAbout" : supportLocation.frameComponent,
+      captureMode: iaSupport
+        ? (pendingForActivation.type === "strengthenReviseIsAbout" ? "strengthen" : "build")
+        : supportLocation.captureMode,
+      mainIdeaIndex: supportLocation.mainIdeaIndex,
+      detailMainIdeaIndex: supportLocation.detailMainIdeaIndex,
+      detailIndex: supportLocation.detailIndex,
+    },
 
     instructionalContract: {
       contractId:
@@ -35997,6 +36021,51 @@ function ensureBuckets(s) {
   }
 }
 
+// Record only the final response actually returned by the governed
+// support pathway. This is read-only memory, not instructional authority.
+function recordInstructionalDelivery(state, activation, reply) {
+  const pending = state?.pending;
+  const persisted = pending?.instructionalActivation;
+  const execution = activation?.execution;
+  const persistedExecution = persisted?.execution;
+  const mixedClarification =
+    execution?.clarificationContinuation?.insufficientWorkClarification === true;
+
+  if (!pending?.instructionalSupportLocation || !execution ||
+      !persistedExecution || !cleanText(reply) ||
+      (activation !== persisted && !mixedClarification) ||
+      activation.contractId !== persisted.contractId ||
+      activation.contractId !== pending.instructionalContract?.contractId ||
+      execution.thinkingMove !== persistedExecution.thinkingMove ||
+      !cleanText(execution.thinkingMove) ||
+      execution.progressiveSupportStage !== persistedExecution.progressiveSupportStage ||
+      execution.guidedConstructionStep !== persistedExecution.guidedConstructionStep) {
+    return;
+  }
+
+  const history = getInstructionalSituationEvidenceHistory(
+    buildEvidenceState(state)
+  );
+  const lastTurn = state.transcript?.at(-1);
+  if (!history.sameInstructionalLocation ||
+      lastTurn?.role !== "Kaw" ||
+      lastTurn.text !== cleanText(reply)) return;
+
+  pending.instructionalDelivery = {
+    artifactType: "instructionalDelivery",
+    version: "1.0",
+    location: structuredClone(pending.instructionalSupportLocation),
+    contractId: activation.contractId,
+    thinkingMove: execution.thinkingMove,
+    progressiveSupportStage: execution.progressiveSupportStage ?? null,
+    guidedConstructionStep: execution.guidedConstructionStep ?? null,
+    communicationKind: mixedClarification
+      ? "supportWithClarification"
+      : "support",
+    studentFacingResponse: reply,
+  };
+}
+
 function appendTurn(s, role, text) {
   const t = cleanText(text);
   if (!t) return;
@@ -36471,11 +36540,19 @@ const captureMode =
     captureMode === "strengthen" &&
     Number.isInteger(revisionIndex);
 
+  // Compare against other accepted organizers, never against
+  // the student's own Main Idea currently being revised.
+  const otherMainIdeas =
+    getIdeaList(s).filter((idea, index) =>
+      (!isRevision && !isStrengthen) || index !== revisionIndex
+    ).map(cleanText).filter(Boolean);
+
   const validation =
     await validateMainIdeaResponseGoverned(
       text,
       s.frame?.keyTopic || "",
-      s.frame?.isAbout || ""
+      s.frame?.isAbout || "",
+      otherMainIdeas
     );
 
   const instructionalFinding =
@@ -40594,11 +40671,29 @@ const sameSoWhatRevisionActivity =
   (currentPending.awaitingRevision === true) ===
     (replacementPending.awaitingRevision === true);
 
+// Raw pending fields may omit indices that are already resolved by the
+// authoritative capture location (for example, the next Essential Detail).
+const currentCaptureLocation = resolveActiveInstructionalLocation(state);
+const replacementCaptureLocation = resolveActiveInstructionalLocation({
+  ...state,
+  pending: replacementPending,
+});
+const sameResolvedCaptureLocation = Boolean(
+  samePendingType &&
+  currentCaptureLocation.inScope && replacementCaptureLocation.inScope &&
+  currentCaptureLocation.activity === "capture" &&
+  replacementCaptureLocation.activity === "capture" &&
+  currentCaptureLocation.captureMode &&
+  ["interactionMode", "frameComponent", "captureMode",
+   "mainIdeaIndex", "detailMainIdeaIndex", "detailIndex"]
+    .every(key => currentCaptureLocation[key] === replacementCaptureLocation[key])
+);
+
 const sameExactLocation =
   sameSoWhatRevisionActivity &&
   (guidedConstructionActive
     ? sameGuidedConstructionLocation
-    : sameRawPendingLocation);
+    : sameRawPendingLocation || sameResolvedCaptureLocation);
 
   if (sameExactLocation) {
     return {
@@ -41189,10 +41284,12 @@ const taskPrompt = supportScaffold
       ...(supportStage === 3 ? {
         guidedConstructionStep: supportScaffold.guidedConstructionStep,
       } : {
-        previousKawResponse: Array.isArray(state.transcript)
-          ? cleanText([...state.transcript].reverse()
-              .find(turn => turn?.role === "Kaw")?.text || "")
-          : "",
+        previousKawResponse:
+          situation?.inputs?.evidenceHistory?.priorInstructionalDelivery?.studentFacingResponse ||
+          (state.pending?.instructionalDelivery ? "" : Array.isArray(state.transcript)
+            ? cleanText([...state.transcript].reverse()
+                .find(turn => turn?.role === "Kaw")?.text || "")
+            : ""),
       }),
     } : {}),
     };
@@ -41226,6 +41323,22 @@ function finishRedirectClarification(state, boundary, status) {
   };
 
   return state;
+}
+
+// Same-location navigation is a continuation, not a fresh intervention.
+// Reuse the verified delivery without changing the pending contract.
+function resumeSameLocationIntervention(state) {
+  const delivery = getInstructionalSituationEvidenceHistory(
+    buildEvidenceState(state)
+  ).priorInstructionalDelivery;
+
+  if (!delivery) return state;
+
+  return finishRedirectClarification(
+    state,
+    { resumePrompt: delivery.studentFacingResponse },
+    "sameLocation"
+  );
 }
 
 // Only movement to a more specific validated clarification task
@@ -41373,6 +41486,10 @@ async function executeStudentRuntime(state, message, onCaptureBoundary) {
 
   delete resolvedState
     .redirectNavigationBoundary;
+
+  if (clarificationCommit.commitStatus === "sameLocation") {
+    return resumeSameLocationIntervention(resolvedState);
+  }
 
   if (
     clarificationCommit
@@ -41527,6 +41644,10 @@ async function executeStudentRuntime(state, message, onCaptureBoundary) {
         .committedState
     );
 
+  if (redirectNavigationCommit.commitStatus === "sameLocation") {
+    return resumeSameLocationIntervention(committedState);
+  }
+    
   if (
     redirectNavigationCommit
       ?.commitStatus ===
@@ -41591,7 +41712,11 @@ async function executeStudentRuntime(state, message, onCaptureBoundary) {
                 .find(turn => turn?.role === "Kaw")
                 ?.text || ""
             )
-          : "",
+          : (
+              getInstructionalSituationEvidenceHistory(
+                buildEvidenceState(s)
+              ).priorInstructionalDelivery?.studentFacingResponse || ""
+            ),
 
       interpretation:
         redirectInterpretation
@@ -41627,6 +41752,15 @@ const endpointResumption =
 if (
   endpointResumption?.resumed === true
 ) {
+  const delivery = getInstructionalSituationEvidenceHistory(
+    buildEvidenceState(s)
+  ).priorInstructionalDelivery;
+
+  if (delivery?.progressiveSupportStage === 3 &&
+      delivery.guidedConstructionStep === endpointResumption.guidedConstructionStep) {
+    s.turnGuidedConstructionResumptionPrompt = delivery.studentFacingResponse;
+  }
+
   return s;
 }
   
@@ -42289,49 +42423,48 @@ if (
   // shape used by Build Mode.
   // ----------------------------------------------
 
-  s.frame.keyTopic =
-    cleanText(
-      s.strengthenContext
-        ?.keyTopic || ""
-    );
+    const context = s.strengthenContext || {};
+  const keyTopic = cleanText(context.keyTopic);
+  const isAbout = cleanText(context.isAbout);
+  const mainIdeas = Array.isArray(context.mainIdeas)
+    ? context.mainIdeas.map(cleanText).filter(Boolean)
+    : [];
 
-  s.frame.isAbout =
-    cleanText(
-      s.strengthenContext
-        ?.isAbout || ""
-    );
+  // Reuse accepted evidence only when this is the same Frame:
+  // topic, explanation, and ordered Main Ideas must all match.
+  const priorIdeas = getIdeaList(s).map(cleanText);
+  const sameFrameContext =
+    Boolean(keyTopic && isAbout && mainIdeas.length) &&
+    cleanText(s.frame.keyTopic) === keyTopic &&
+    cleanText(s.frame.isAbout) === isAbout &&
+    priorIdeas.length === mainIdeas.length &&
+    priorIdeas.every((idea, index) => idea === mainIdeas[index]);
 
-  s.frame.parentItems =
-    Array.isArray(
-      s.strengthenContext
-        ?.mainIdeas
-    )
-      ? [
-          ...s.strengthenContext
-            .mainIdeas,
-        ]
+  const priorDetails = sameFrameContext &&
+    Array.isArray(s.frame.details)
+      ? s.frame.details
       : [];
 
-  // Strengthen So What intentionally does not require
-  // the student to re-enter Essential Details.
-  //
-  // Preserve the canonical shape expected by the
-  // shared So What validator with empty detail buckets.
-  s.frame.details =
-    s.frame.parentItems.map(
-      () => []
-    );
-
-  // Preserve previously accepted So What evidence
-  // while evaluating the student's new attempt.
   const previousAcceptedSoWhat =
-    cleanText(
-      s.strengthenContext
-        ?.currentSoWhat || ""
-    );
+    cleanText(context.currentSoWhat) ||
+    (sameFrameContext ? cleanText(s.frame.soWhat) : "");
 
-  s.frame.soWhat =
-    previousAcceptedSoWhat;
+  s.frame.keyTopic = keyTopic;
+  s.frame.isAbout = isAbout;
+  s.frame.parentItems = mainIdeas;
+
+  // A student entering only Main Ideas is not required to
+  // reconstruct missing details. Preserve available, aligned
+  // accepted details without importing evidence from a different Frame.
+  s.frame.details = mainIdeas.map((idea, index) =>
+    Array.isArray(priorDetails[index])
+      ? priorDetails[index].map(cleanText).filter(Boolean)
+      : []
+  );
+
+  // Preserve accepted synthesis during validation and refinement.
+  s.frame.soWhat = previousAcceptedSoWhat;
+  s.strengthenContext.currentSoWhat = previousAcceptedSoWhat;
       
   const {
   soWhatValidation,
@@ -42860,6 +42993,18 @@ if (s.pending?.type === "confirmMainIdeas") {
   }
 
     if (s.pending?.type === "collectAnotherMainIdea") {
+    const normalized = cleanText(msg).toLowerCase();
+
+    // Declining is available after the two required Main Ideas.
+    // Keep accepted work and return to the existing checkpoint.
+    if (
+      getIdeaList(s).length >= 2 &&
+      (isNegative(normalized) || normalized === "2")
+    ) {
+      s.pending = { type: "confirmMainIdeas" };
+      return s;
+    }
+
     await applyMainIdeaCapture(
       s,
       msg,
@@ -43132,22 +43277,6 @@ if (s.pending?.type === "confirmDetails") {
     const rawDetail =
     cleanText(msg);
 
-  const priorRelationshipRepairActive =
-  s?.pending
-    ?.instructionalContract
-    ?.contractId ===
-    "ED-RNR-001";
-
-  const originalAttemptedDetail =
-    priorRelationshipRepairActive
-      ? correctObviousStudentSpelling(
-          s?.pending
-            ?.instructionalFinding
-            ?.evidence
-            ?.attemptedDetail || ""
-      )
-    : "";
-    
   const observationReport =
     s?.observationReport &&
     typeof s.observationReport ===
@@ -43210,6 +43339,46 @@ if (s.pending?.type === "confirmDetails") {
   const currentMainIdea =
     getIdeaList(s)[index] || "";
 
+  // Keep only observed student contributions from this exact
+  // unfinished Essential Detail task. No transcript reconstruction.
+  const continuityLocation = {
+    interactionMode: s.interactionMode,
+    keyTopic: cleanText(s.frame?.keyTopic),
+    isAbout: cleanText(s.frame?.isAbout),
+    currentMainIdea: cleanText(currentMainIdea),
+    mainIdeaIndex: index,
+    detailIndex,
+    captureMode,
+  };
+
+  const priorFinding = s?.pending?.instructionalFinding;
+  const priorContinuity = priorFinding?.evidence?.detailContinuity;
+  const priorLocation = priorContinuity?.location;
+  const sameContinuityLocation =
+    priorFinding?.frameComponent === "details" &&
+    priorLocation &&
+    Object.keys(continuityLocation).every(key =>
+      priorLocation[key] === continuityLocation[key]
+    );
+
+  const priorUnacceptedContributions =
+    sameContinuityLocation && Array.isArray(priorContinuity.contributions)
+      ? priorContinuity.contributions.map(cleanText).filter(Boolean).slice(-3)
+      : [];
+
+  const acceptedDetails =
+    Array.isArray(s.frame.details?.[index])
+      ? s.frame.details[index]
+      : [];
+
+  const revisingDetail =
+    ["revision", "strengthen"].includes(captureMode);
+
+  const otherEssentialDetails =
+    acceptedDetails.filter((detail, position) =>
+      !revisingDetail || position !== detailIndex
+    ).map(cleanText).filter(Boolean);
+
   const detailValidation =
     await validateEssentialDetailResponseGoverned(
       text,
@@ -43220,8 +43389,38 @@ if (s.pending?.type === "confirmDetails") {
 
         isAbout:
           s.frame.isAbout || "",
+
+        otherEssentialDetails,
+        priorUnacceptedContributions,
       }
     );
+
+  // Retain only observed student-owned component evidence.
+  // Interaction-only, no-evidence, and duplicate turns add nothing.
+  const usableContribution =
+    ["limited", "substantive"].includes(detailValidation.componentEvidenceLevel) &&
+    !["repeatsEssentialDetail", "repeatsMainIdea"].includes(detailValidation.diagnosis) &&
+    observedContributionText &&
+    rawDetail.toLowerCase().includes(observedContributionText.toLowerCase()) &&
+    !isStuckMessage(observedContributionText) &&
+    !isWeakFrameResponse(observedContributionText) &&
+    !isMetaResponse(observedContributionText) &&
+    !(
+      Array.isArray(observationReport?.observations) &&
+      observationReport.observations.some(observation =>
+        interactionOnlyCategories.has(cleanText(observation?.category)) &&
+        cleanText(observation?.evidenceText).toLowerCase() ===
+          observedContributionText.toLowerCase()
+      )
+    );
+
+  const detailContinuity = {
+    location: continuityLocation,
+    contributions: [...new Set([
+      ...priorUnacceptedContributions,
+      ...(usableContribution ? [observedContributionText] : []),
+    ])].slice(-3),
+  };
 
   const instructionalFinding = {
     ...buildComponentInstructionalFinding({
@@ -43247,6 +43446,8 @@ if (s.pending?.type === "confirmDetails") {
           detailIndex,
 
         captureMode,
+
+        detailContinuity,
 
         previousDetail:
           s.frame.details
@@ -45021,6 +45222,9 @@ const instructionalActivation =
 
 // Turn-local communication never becomes persisted instructional state.
 delete state.turnInstructionalActivation;
+  const resumedInterventionPrompt =
+  state?.turnGuidedConstructionResumptionPrompt || "";
+delete state.turnGuidedConstructionResumptionPrompt;
 
 const additionalSupportEndpoint =
   state?.pending
@@ -45062,7 +45266,7 @@ const navigationClarificationOnly =
     "clarificationRequired";
 
 const navigationResume =
-  ["cancelled", "clarificationExhausted"].includes(
+  ["cancelled", "clarificationExhausted", "sameLocation"].includes(
     redirectNavigationOutcome?.status
   ) ||
   redirectNavigationBoundary?.status ===
@@ -45077,9 +45281,12 @@ const preservedNavigationPrompt =
       )
     : "";
 
+const preservedInterventionPrompt =
+  preservedNavigationPrompt || resumedInterventionPrompt;
+
 const instructionalResponse =
   !navigationClarificationOnly &&
-  !preservedNavigationPrompt &&
+  !preservedInterventionPrompt &&
   !additionalSupportResponse &&
   instructionalActivation
     ? await getInstructionalResponse(
@@ -45094,7 +45301,7 @@ const instructionalResponse =
 if (
   instructionalActivation &&
   !navigationClarificationOnly &&
-  !preservedNavigationPrompt &&
+  !preservedInterventionPrompt &&
   !additionalSupportResponse &&
   !instructionalResponse
 ) {
@@ -45107,13 +45314,12 @@ const normalNextQ =
   navigationClarificationOnly
     ? null
     : additionalSupportResponse ||
-      preservedNavigationPrompt ||
+      preservedInterventionPrompt ||
       (
         instructionalActivation
           ? instructionalResponse
           : computeNextQuestion(state)
       );
-
 let redirectBoundaryResponse =
   null;
 
@@ -45180,7 +45386,7 @@ if (
 }
 
 let redirectSuccessAcknowledgment =
-  redirectNavigationOutcome?.status === "cancelled"
+  ["cancelled", "sameLocation"].includes(redirectNavigationOutcome?.status)
     ? "Of course — let's keep working where we were."
     : redirectNavigationOutcome?.status === "clarificationExhausted"
       ? "I couldn't identify which part you meant, so let's stay here. You can ask to revisit another part again."
@@ -45284,12 +45490,20 @@ if (
       let reply =
         enforceSingleQuestion(nextQ);
 
-    if (state.settings.languageLocked && state.settings.language !== "en") {
-      reply = await translateQuestionViaLLM(reply, state.settings.languageName || "the target language");
+if (state.settings.languageLocked && state.settings.language !== "en" &&
+    !resumedInterventionPrompt) {
+    reply = await translateQuestionViaLLM(reply, state.settings.languageName || "the target language");
     }
 
     if (message) appendTurn(state, "Student", message);
     appendTurn(state, "Kaw", reply);
+
+    // Record only communication selected for the actual returned turn.
+    // Navigation, endpoints and clarification-only overlays do not
+    // replace the remembered instructional intervention.
+    if (instructionalResponse && !redirectBoundaryResponse) {
+      recordInstructionalDelivery(state, instructionalActivation, reply);
+    }
 
     if (isFrameComplete(state) && !state.pending) {
       const frameText = buildFrameText(state);
