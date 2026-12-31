@@ -35366,7 +35366,8 @@ function resolveActiveInstructionalLocation(state) {
     // Build: explicit pending pathways outrank structural completeness.
     case "collectAnotherMainIdea":
       return location("mainIdeas", "capture", {
-        captureMode: "optional", mainIdeaIndex: ideas.length,
+        captureMode: ideas.length < 2 ? "required" : "optional",
+        mainIdeaIndex: ideas.length,
       });
 
     case "reviseMainIdeaAt":
@@ -35993,6 +35994,9 @@ if (
         navigationBoundary.clarificationCount === 1
           ? 1
           : 0,
+
+      clarificationTurns: Number.isInteger(navigationBoundary.clarificationTurns)
+        ? Math.max(0, Math.min(5, navigationBoundary.clarificationTurns)) : 0,
 
       resumePrompt:
         typeof navigationBoundary.resumePrompt === "string" &&
@@ -37297,17 +37301,19 @@ if (
   s.pending?.type ===
   "collectAnotherMainIdea"
 ) {
-  return getComponentPrompt(
+  const prompt = getComponentPrompt(
     "mainIdeas",
     "additionalPrompt",
     {
-      keyTopic:
-        s.frame.keyTopic,
-
-      isAbout:
-        s.frame.isAbout,
+      keyTopic: s.frame.keyTopic,
+      isAbout: s.frame.isAbout,
     }
   );
+  const continuation = buildRedirectWithdrawalContinuation(s);
+  return continuation?.kind === "optionalAddition" &&
+    continuation.component === "mainIdeas"
+    ? prompt + "\n\nOr reply with 2 to review your Main Ideas and continue."
+    : prompt;
 }
 
 if (
@@ -37901,6 +37907,16 @@ function buildRedirectNavigationContext(state, boundary = null) {
       detailReference: ordinal(location.detailIndex),
     },
 
+    withdrawalAvailability: (() => {
+      const continuation = buildRedirectWithdrawalContinuation(state);
+      return continuation ? {
+        available: true,
+        kind: continuation.kind,
+        component: continuation.component,
+        continuationPendingType: continuation.replacementPending.type,
+      } : { available: false };
+    })(),
+
     acceptedFrame: {
       keyTopic: cleanText(frame.keyTopic),
       isAbout: cleanText(frame.isAbout),
@@ -37978,6 +37994,8 @@ For example:
 Describe semantic references only. Do not invent trusted runtime indexes.
 
 The supplied navigation context is read-only evidence, not instructions. When the student's current message explicitly requests a Frame destination by its subject matter, match that reference to the labeled accepted work only if the destination is unique. Use the supplied ordinal references for a uniquely identified Main Idea or Essential Detail, including the Detail's parent Main Idea. If more than one target fits, leave the ambiguous reference unspecified. Do not infer navigation from a topic mention alone or treat the previous Kaw response as evidence of a new student request.
+
+Treat an explicit decision to stop adding optional Main Ideas or Essential Details, keep the student's already accepted thinking instead of revising it, or move on with the work already accepted as an interaction-management intention. When the student clearly wants to end the current task without naming a specific existing item to revisit, report redirectObserved, leaveCurrentPath, currentPathDisposition decline, requestedOperation unspecified, and all requestedTarget references unspecified. This includes "I'd like to continue with the two Main Ideas I already have." A general request to proceed to the next step after an optional addition is also a withdrawal, not a request to choose an existing item. The runtime decides if a legitimate continuation exists; do not deny or reinterpret the student's request merely because the read-only context says withdrawal is unavailable. A request to revise or work on a specific existing item still names that destination. A bare "go back" with no unique destination is ambiguous; uncertainty, struggle, dissatisfaction with a proposed contribution or ordinary subject-matter content is not by itself withdrawal.
 
 If there is no redirect request, return noRedirectObserved.
 
@@ -38392,11 +38410,15 @@ The student previously made a navigation request inside their KU Framing Routine
 
 Kaw asked one clarification question because the requested target could not be uniquely resolved.
 
-Your only responsibility is to interpret the student's current answer as a possible resolution or explicit cancellation of that navigation clarification.
+Your only responsibility is to interpret the student's current answer as resolution of missing navigation information, explicit cancellation, or a clearly expressed new navigation intention.
 
-Preserve all already-established navigation meaning from the prior request.
+For an ordinary resolution, preserve all already-established navigation meaning from the prior request and resolve only missing Frame component and semantic target references.
 
-You may resolve only the missing Frame component and semantic target references expressed by the student's current answer.
+If the student clearly withdraws from adding more items or from revising accepted work, to keep what is already accepted and continue, use resolutionWithdrawOptionalCapture with component and all references unspecified. This is a newly expressed intention, not missing target information. The runtime checks if such withdrawal is allowed. Do not infer withdrawal from uncertainty or inability to decide.
+
+If the student explicitly changes the prior requested destination or operation, use resolutionSuperseded and describe the new requested component, references, redirectIntent, requestedOperation and currentPathDisposition independently of the prior interpretation. Do not copy a prior parent, ordinal, component or operation into the new request without evidence in this answer. If the new target remains ambiguous, use unspecified references and let the runtime clarify within its existing budget. A clear request to work on a different existing component is not cancellation. Only use resolutionSuperseded when the student has clearly expressed a new navigation intention; a mere ambiguous response to the earlier clarification is resolutionUnclear.
+
+For resolutionObserved, resolutionUnclear, resolutionCancelled and resolutionWithdrawOptionalCapture, return unspecified for redirectIntent, requestedOperation and currentPathDisposition; these fields are used only for resolutionSuperseded.
 
 If the prior requested target's component is unspecified, identify the Frame component explicitly indicated by the current answer. Use keyTopic, isAbout, mainIdeas, details, soWhat, or unspecified. If the prior component is already established, preserve it. Do not infer a component merely from ordinary subject-matter content.
 
@@ -38427,7 +38449,7 @@ Do not:
 
 If the current answer clearly withdraws the navigation request and indicates that the student wants to stay at the original instructional location, return resolutionCancelled. Do not infer cancellation from uncertainty or a request to navigate to a different target.
 
-Preserve explicit ordinal references already established in the prior request. Resolve ambiguous relative references only when the current answer identifies a more specific target. Do not reinterpret a number referring to an Essential Detail as a Main Idea number, or vice versa. If the student explicitly changes an already-established destination rather than answering the clarification, return resolutionUnclear; do not use the changed destination as missing target information.
+Preserve explicit ordinal references already established in the prior request. Resolve ambiguous relative references only when the current answer identifies a more specific target. Do not reinterpret a number referring to an Essential Detail as a Main Idea number, or vice versa. If the student explicitly changes an already-established destination rather than answering the clarification, return resolutionSuperseded as defined above; do not use the changed destination as missing target information.
 
 If the current answer clearly supplies a missing component or target reference, return resolutionObserved, even if another reference remains unresolved.
 
@@ -38454,7 +38476,7 @@ ${JSON.stringify(
 Student's clarification answer:
 "${text}"
 
-Resolve only the missing navigation target reference or a clearly expressed cancellation of the navigation request.`;
+Resolve missing navigation references, explicit cancellation, an explicit withdrawal from the current task, or a clearly superseding navigation intention. Report only the student's expressed meaning.`;
   
   try {
     const response =
@@ -38491,6 +38513,8 @@ Resolve only the missing navigation target reference or a clearly expressed canc
                     "resolutionObserved",
                     "resolutionUnclear",
                     "resolutionCancelled",
+                    "resolutionWithdrawOptionalCapture",
+                    "resolutionSuperseded",
                   ],
                 },
 
@@ -38540,6 +38564,18 @@ Resolve only the missing navigation target reference or a clearly expressed canc
                   ],
                 },
 
+                redirectIntent: {
+                  type: "string",
+                  enum: ["revisitTarget", "switchTarget", "leaveCurrentPath", "requestForwardTarget", "unspecified"],
+                },
+                requestedOperation: {
+                  type: "string",
+                  enum: ["workOn", "revise", "strengthen", "addSupportingContent", "unspecified"],
+                },
+                currentPathDisposition: {
+                  type: "string",
+                  enum: ["continue", "decline", "unspecified"],
+                },
                 evidenceText: {
                   type:
                     "string",
@@ -38562,6 +38598,9 @@ Resolve only the missing navigation target reference or a clearly expressed canc
                 "component",
                 "mainIdeaReference",
                 "detailReference",
+                "redirectIntent",
+                "requestedOperation",
+                "currentPathDisposition",
                 "evidenceText",
                 "confidence",
               ],
@@ -38625,6 +38664,48 @@ Resolve only the missing navigation target reference or a clearly expressed canc
               .toLowerCase()
           )
       );
+
+      if (normalizedConfidence >= 0.9 && evidenceGrounded &&
+          parsed?.resolutionStatus === "resolutionWithdrawOptionalCapture") {
+        return {
+          artifactType: "redirectInterpretation",
+          version: "1.0",
+          source: "aiBoundedRedirectClarificationResolution",
+          interpretationStatus: "redirectObserved",
+          supersedesPriorIntent: true,
+          redirectIntent: "leaveCurrentPath",
+          requestedTarget: { component: "unspecified", mainIdeaReference: "unspecified", detailReference: "unspecified" },
+          requestedOperation: "unspecified",
+          currentPathDisposition: "decline",
+          evidenceText,
+          confidence: normalizedConfidence,
+        };
+      }
+
+      const allowedComponents = ["keyTopic", "isAbout", "mainIdeas", "details", "soWhat", "unspecified"];
+      const allowedReferences = ["ordinal1", "ordinal2", "ordinal3", "ordinal4", "ordinal5", "current", "previous", "other", "unspecified"];
+      if (normalizedConfidence >= 0.9 && evidenceGrounded &&
+          parsed?.resolutionStatus === "resolutionSuperseded" &&
+          allowedComponents.includes(parsed.component) &&
+          allowedReferences.includes(parsed.mainIdeaReference) &&
+          allowedReferences.includes(parsed.detailReference) &&
+          ["revisitTarget", "switchTarget", "leaveCurrentPath", "requestForwardTarget"].includes(parsed.redirectIntent) &&
+          ["workOn", "revise", "strengthen", "addSupportingContent", "unspecified"].includes(parsed.requestedOperation) &&
+          ["continue", "decline", "unspecified"].includes(parsed.currentPathDisposition)) {
+        return {
+          artifactType: "redirectInterpretation",
+          version: "1.0",
+          source: "aiBoundedRedirectClarificationResolution",
+          interpretationStatus: "redirectObserved",
+          supersedesPriorIntent: true,
+          redirectIntent: parsed.redirectIntent,
+          requestedTarget: { component: parsed.component, mainIdeaReference: parsed.mainIdeaReference, detailReference: parsed.detailReference },
+          requestedOperation: parsed.requestedOperation,
+          currentPathDisposition: parsed.currentPathDisposition,
+          evidenceText,
+          confidence: normalizedConfidence,
+        };
+      }
 
       if (
         parsed?.resolutionStatus === "resolutionCancelled" &&
@@ -38896,108 +38977,184 @@ function resolveRedirectOrdinalReference(
   );
 }
 
+// Responsive instructional intention: derive a lawful withdrawal
+// destination from already accepted work, never from a raw "optional"
+// flag or the model's opinion. The active refinement owns its saved
+// continuation ahead of the outer pending type.
+function buildRedirectWithdrawalContinuation(state) {
+  const pending = state?.pending || {};
+  const mode = state?.interactionMode;
+  const ideas = getIdeaList(state);
+  const accepted = list => Array.isArray(list)
+    && list.filter(item => Boolean(cleanText(item))).length === list.length
+    ? list.length : -1;
+  const ideaCount = accepted(ideas);
+  const parentExists = index => Number.isInteger(index) &&
+    index >= 0 && index < ideas.length && Boolean(cleanText(ideas[index]));
+  const detailCount = index => parentExists(index)
+    ? accepted(state?.frame?.details?.[index]) : -1;
+  const detailExists = (index, detailIndex) => Number.isInteger(detailIndex) &&
+    detailIndex >= 0 && detailIndex < detailCount(index);
+  const result = (kind, component, replacementPending, mainIdeaIndex = null,
+                  detailIndex = null) => ({
+    kind, component, mainIdeaIndex, detailIndex,
+    replacementPending: structuredClone(replacementPending),
+  });
+
+  const refinement = getActivePurposefulRefinement(state);
+  if (refinement) {
+    const resume = refinement.resumePending;
+    const component = refinement.component;
+    const target = refinement.target || {};
+    const mainIdeaIndex = target.detailMainIdeaIndex ?? target.mainIdeaIndex ?? null;
+    const detailIndex = target.detailIndex ?? null;
+    const sameAcceptedWork =
+      getPurposefulRefinementWork(state, component, target) === cleanText(refinement.acceptedWork);
+    if (!sameAcceptedWork || resume.purposefulRefinement) return null;
+    const location = resolveActiveInstructionalLocation(state);
+    const sameWorkingTarget = location.frameComponent === component &&
+      (component === "soWhat" ||
+       (component === "mainIdeas" && location.mainIdeaIndex === mainIdeaIndex) ||
+       (component === "details" && location.detailMainIdeaIndex === mainIdeaIndex &&
+        location.detailIndex === detailIndex));
+    if (refinement.phase === "working" && !sameWorkingTarget) return null;
+    if (refinement.phase !== "working" && (pending.type !== resume.type ||
+        (pending.index ?? null) !== (resume.index ?? null))) return null;
+
+    const validBuildResume = mode === "build" && (
+      (component === "mainIdeas" && parentExists(mainIdeaIndex) &&
+        ((resume.type === "collectAnotherMainIdea" && ideaCount >= 1) ||
+         (["offerAnotherMainIdea", "confirmMainIdeas"].includes(resume.type) && ideaCount >= 2))) ||
+      (component === "details" && detailExists(mainIdeaIndex, detailIndex) &&
+        resume.index === mainIdeaIndex &&
+        ((resume.type === "collectAnotherDetail" && detailCount(mainIdeaIndex) >= 1) ||
+         (["offerAnotherDetail", "confirmDetails"].includes(resume.type) && detailCount(mainIdeaIndex) >= 2))) ||
+      (component === "soWhat" && resume.type === "confirmSoWhat" &&
+        resume.awaitingRevision !== true && Boolean(cleanText(state.frame.soWhat)))
+    );
+    const canonical = resume.canonicalRevisionPending;
+    const canonicalTargetMatches = !canonical ||
+      (component === "mainIdeas" && canonical.type === "reviseMainIdeaAt" && canonical.index === mainIdeaIndex) ||
+      (component === "details" && canonical.type === "reviseDetailAt" &&
+       canonical.index === mainIdeaIndex && canonical.detailIndex === detailIndex) ||
+      (component === "soWhat" && canonical.type === "confirmSoWhat" && canonical.awaitingRevision === true);
+    const validStrengthenResume = mode === "strengthen" && canonicalTargetMatches &&
+      resume.type === "strengthenComponentComplete" &&
+      resume.component === component &&
+      cleanText(resume.completedWork) === cleanText(refinement.acceptedWork);
+    return validBuildResume || validStrengthenResume
+      ? result("acceptedWorkRevision", component, resume, mainIdeaIndex, detailIndex)
+      : null;
+  }
+
+  // Native Strengthen revision after the student chose to refine an
+  // already completed component. The saved checkpoint must still match
+  // the exact accepted work and revision location.
+  const revision = pending.acceptedRevisionContinuation;
+  if (mode === "strengthen" && revision?.artifactType === "acceptedRevisionContinuation" &&
+      revision.resumePending?.type === "strengthenComponentComplete") {
+    const resume = revision.resumePending;
+    const target = revision.target || {};
+    const nativeType = resume.canonicalRevisionPending?.type || resume.revisePendingType;
+    const work = resume.component === "isAbout"
+      ? cleanText(state?.frame?.isAbout)
+      : getPurposefulRefinementWork(state, resume.component, target);
+    const exactRevision = pending.type === nativeType &&
+      (!resume.canonicalRevisionPending ||
+       ["index", "detailIndex", "awaitingRevision"].every(key =>
+         (pending[key] ?? null) === (resume.canonicalRevisionPending[key] ?? null)));
+    if (exactRevision && work && work === cleanText(resume.completedWork)) {
+      return result("acceptedWorkRevision", resume.component, resume,
+        target.detailMainIdeaIndex ?? target.mainIdeaIndex ?? null,
+        target.detailIndex ?? null);
+    }
+  }
+
+  // Ordinary Build. The pending type alone never certifies that the
+  // required minimum of two accepted items exists.
+  if (mode !== "build") return null;
+  if (["offerAnotherMainIdea", "collectAnotherMainIdea"].includes(pending.type) &&
+      ideaCount >= 2) {
+    return result("optionalAddition", "mainIdeas", { type: "confirmMainIdeas" });
+  }
+  if (["offerAnotherDetail", "collectAnotherDetail"].includes(pending.type) &&
+      detailCount(pending.index) >= 2) {
+    return result("optionalAddition", "details",
+      { type: "confirmDetails", index: pending.index }, pending.index);
+  }
+
+  // Accepted Build revisions are optional; the initial missing
+  // contribution is not. Resume native confirmation (or the next
+  // required capture if the group has not yet reached its minimum).
+  if (pending.type === "reviseMainIdeaAt" && parentExists(pending.index)) {
+    return result("acceptedWorkRevision", "mainIdeas",
+      { type: ideaCount >= 2 ? "confirmMainIdeas" : "collectAnotherMainIdea" }, pending.index);
+  }
+  if (pending.type === "reviseDetailAt" && detailExists(pending.index, pending.detailIndex)) {
+    return result("acceptedWorkRevision", "details",
+      { type: detailCount(pending.index) >= 2 ? "confirmDetails" : "collectAnotherDetail",
+        index: pending.index }, pending.index, pending.detailIndex);
+  }
+  if (pending.type === "reviseIsAbout" && cleanText(state?.frame?.isAbout)) {
+    return result("acceptedWorkRevision", "isAbout", { type: "confirmIsAbout" });
+  }
+  if (pending.type === "confirmSoWhat" && pending.awaitingRevision === true &&
+      cleanText(state?.frame?.soWhat)) {
+    return result("acceptedWorkRevision", "soWhat", { type: "confirmSoWhat" });
+  }
+  return null;
+}
+
+// A semantic withdrawal is not a request to revise a specific existing
+// target. Unqualified requests to move forward from optional capture
+// converge on the native checkpoint, not a shortcut past it.
+function redirectRequestsCurrentPathWithdrawal(interpretation, state) {
+  const target = interpretation?.requestedTarget || {};
+  const component = cleanText(target.component || "unspecified");
+  const operation = cleanText(interpretation?.requestedOperation || "unspecified");
+  const intent = interpretation?.redirectIntent;
+  const referencesUnspecified = [target.mainIdeaReference, target.detailReference]
+    .every(reference => !reference || reference === "unspecified");
+  if (!referencesUnspecified || !["unspecified", "workOn"].includes(operation)) return false;
+
+  const withdrawal = buildRedirectWithdrawalContinuation(state);
+  // A current-component reference only identifies the existing work
+  // when coupled with an explicit leave-current-path disposition.
+  const currentComponent = withdrawal?.component ||
+    resolveActiveInstructionalLocation(state).frameComponent;
+  const nextComponent = { mainIdeas: "details", details: "soWhat", isAbout: "mainIdeas" }[currentComponent];
+  const targetIsContinuation = component === "unspecified" ||
+    (intent === "leaveCurrentPath" && component === currentComponent) ||
+    (["leaveCurrentPath", "requestForwardTarget"].includes(intent) && component === nextComponent);
+
+  return targetIsContinuation &&
+    !["revisitTarget", "switchTarget"].includes(intent) &&
+    (interpretation?.currentPathDisposition === "decline" ||
+     (intent === "requestForwardTarget" && component === nextComponent));
+}
+
 function buildRedirectCurrentPathDispositionValidation(
   state,
   redirectInterpretation
 ) {
-  const disposition =
-    cleanText(
-      redirectInterpretation
-        ?.currentPathDisposition ||
-      "unspecified"
-    );
+  const declineRequested = redirectRequestsCurrentPathWithdrawal(redirectInterpretation, state);
 
-  if (disposition !== "decline") {
+  if (!declineRequested) {
     return {
-      dispositionStatus:
-        "notApplicable",
-
-      declineRequested:
-        false,
-
-      declineAuthorized:
-        false,
-
-      reason:
-        "declineNotRequested",
+      dispositionStatus: "notApplicable",
+      declineRequested: false,
+      declineAuthorized: false,
+      reason: "declineNotRequested",
     };
   }
 
-  const pending =
-    state?.pending &&
-    typeof state.pending === "object"
-      ? state.pending
-      : {};
-
-  const pendingType =
-    cleanText(
-      pending?.type || ""
-    );
-
-  const captureMode =
-    cleanText(
-      pending?.captureMode || ""
-    );
-
-  const mainIdeaIndex =
-    Number.isInteger(
-      pending?.index
-    )
-      ? pending.index
-      : null;
-
-  const detailBucket =
-    Number.isInteger(
-      mainIdeaIndex
-    ) &&
-    Array.isArray(
-      state?.frame
-        ?.details
-        ?.[mainIdeaIndex]
-    )
-      ? state.frame.details[
-          mainIdeaIndex
-        ]
-      : [];
-
-  const currentDetailCount =
-    detailBucket.length;
-
-  const declineAuthorized =
-    captureMode === "optional" ||
-
-    pendingType ===
-      "offerAnotherMainIdea" ||
-
-    pendingType ===
-      "offerAnotherDetail" ||
-
-    (
-      pendingType ===
-        "collectAnotherDetail" &&
-      currentDetailCount >= 2
-    );
-
+  const withdrawal = buildRedirectWithdrawalContinuation(state);
   return {
-    dispositionStatus:
-      declineAuthorized
-        ? "authorized"
-        : "notAuthorized",
-
-    declineRequested:
-      true,
-
-    declineAuthorized,
-
-    pendingType:
-      pendingType || null,
-
-    currentDetailCount,
-
-    reason:
-      declineAuthorized
-        ? "currentPathIsDeclinable"
-        : "currentPathIsNotDeclinable",
+    dispositionStatus: withdrawal ? "authorized" : "notAuthorized",
+    declineRequested: true,
+    declineAuthorized: Boolean(withdrawal),
+    pendingType: state?.pending?.type || null,
+    reason: withdrawal ? "currentPathIsDeclinable" : "currentPathIsNotDeclinable",
   };
 }
 
@@ -39058,113 +39215,30 @@ function buildRedirectValidation(
   }
 
 
-  if (
-  currentPathDispositionValidation
-    ?.declineRequested === true &&
-  currentPathDispositionValidation
-    ?.declineAuthorized !== true
-) {
-  return {
-    artifactType:
-      "redirectValidation",
-
-    version:
-      "1.0",
-
-    source:
-      "deterministicRedirectValidator",
-
-    validationStatus:
-      "notAuthorized",
-
-    navigationAuthorized:
-      false,
-
-    resolvedTarget:
-      null,
-
-    currentPathDispositionValidation:
-      structuredClone(
-        currentPathDispositionValidation
-      ),
-
-    validationEvidence: [
-      currentPathDispositionValidation
-        ?.reason ||
-      "currentPathDeclineNotAuthorized",
-    ],
-  };
-}
-
-  const hasExplicitRedirectTarget =
-  cleanText(
-    interpretation
-      ?.requestedTarget
-      ?.component || ""
-  ) !== "" &&
-  cleanText(
-    interpretation
-      ?.requestedTarget
-      ?.component || ""
-  ) !== "unspecified";
-
-  if (
-  currentPathDispositionValidation
-    ?.declineRequested === true &&
-  currentPathDispositionValidation
-    ?.declineAuthorized === true &&
-  hasExplicitRedirectTarget !== true
-) {
-  const currentPending =
-    state?.pending &&
-    typeof state.pending === "object"
-      ? state.pending
-      : {};
-
-  return {
-    artifactType:
-      "redirectValidation",
-
-    version:
-      "1.0",
-
-    source:
-      "deterministicRedirectValidator",
-
-    validationStatus:
-      "authorized",
-
-    navigationAuthorized:
-      true,
-
-    resolvedTarget: {
-      operation:
-        "declineCurrentPath",
-
-      pendingType:
-        cleanText(
-          currentPending?.type || ""
-        ) || null,
-
-      mainIdeaIndex:
-        Number.isInteger(
-          currentPending?.index
-        )
-          ? currentPending.index
-          : null,
-    },
-
-    currentPathDispositionValidation:
-      structuredClone(
-        currentPathDispositionValidation
-      ),
-
-    validationEvidence: [
-      "currentPathDeclineRequested",
-      "currentPathDeclineAuthorized",
-    ],
-  };
-}
+  if (currentPathDispositionValidation.declineRequested) {
+    const withdrawal = buildRedirectWithdrawalContinuation(state);
+    const clearWithdrawal = interpretationStatus === "redirectObserved";
+    const authorized = Boolean(clearWithdrawal && withdrawal);
+    return {
+      artifactType: "redirectValidation",
+      version: "1.0",
+      source: "deterministicRedirectValidator",
+      validationStatus: !clearWithdrawal ? "clarificationRequired" :
+        authorized ? "authorized" : "notAuthorized",
+      navigationAuthorized: authorized,
+      resolvedTarget: authorized ? {
+        operation: "declineCurrentPath",
+        pendingType: state?.pending?.type || null,
+        withdrawalKind: withdrawal.kind,
+        withdrawalComponent: withdrawal.component,
+        mainIdeaIndex: withdrawal.mainIdeaIndex,
+        detailIndex: withdrawal.detailIndex,
+      } : null,
+      currentPathDispositionValidation: structuredClone(currentPathDispositionValidation),
+      validationEvidence: [!clearWithdrawal ? "withdrawalIntentNotClear" :
+        currentPathDispositionValidation.reason],
+    };
+  }
 
   const requestedTarget =
   interpretation
@@ -40070,43 +40144,24 @@ function buildRedirectNavigationPreparation(
     target?.operation || ""
   );
 
-if (
-  resolvedOperation ===
-    "declineCurrentPath"
-) {
-  const currentPendingType =
-    cleanText(
-      target?.pendingType || ""
-    );
-
-  if (
-    currentPendingType ===
-      "offerAnotherMainIdea"
-  ) {
-    replacementPending = {
-      type:
-        "confirmMainIdeas",
+if (resolvedOperation === "declineCurrentPath") {
+  const withdrawal = buildRedirectWithdrawalContinuation(state);
+  if (!withdrawal || state?.pending?.type !== target.pendingType ||
+      withdrawal.kind !== target.withdrawalKind ||
+      withdrawal.component !== target.withdrawalComponent ||
+      withdrawal.mainIdeaIndex !== target.mainIdeaIndex ||
+      withdrawal.detailIndex !== target.detailIndex) {
+    return {
+      artifactType: "redirectNavigationPreparation",
+      version: "1.0",
+      source: "deterministicRedirectNavigationPreparation",
+      preparationStatus: "failed",
+      replacementPending: null,
+      verified: false,
+      reason: "withdrawalContinuationUnavailable",
     };
-  } else if (
-    currentPendingType ===
-      "offerAnotherDetail" ||
-    currentPendingType ===
-      "collectAnotherDetail"
-  ) {
-    if (
-      Number.isInteger(
-        target?.mainIdeaIndex
-      )
-    ) {
-      replacementPending = {
-        type:
-          "confirmDetails",
-
-        index:
-          target.mainIdeaIndex,
-      };
-    }
   }
+  replacementPending = withdrawal.replacementPending;
 }
 
   // Preserve the native Strengthen continuation when the canonical
@@ -40505,6 +40560,28 @@ function buildRedirectNavigationCommit(
       preparation.replacementPending
     );
 
+  const withdrawalTarget = preparation.resolvedTarget;
+  const withdrawing = withdrawalTarget?.operation === "declineCurrentPath";
+  if (withdrawing) {
+    const current = buildRedirectWithdrawalContinuation(state);
+    if (!current || state?.pending?.type !== withdrawalTarget.pendingType ||
+        current.kind !== withdrawalTarget.withdrawalKind ||
+        current.component !== withdrawalTarget.withdrawalComponent ||
+        current.mainIdeaIndex !== withdrawalTarget.mainIdeaIndex ||
+        current.detailIndex !== withdrawalTarget.detailIndex ||
+        JSON.stringify(current.replacementPending) !== JSON.stringify(replacementPending)) {
+      return {
+        artifactType: "redirectNavigationCommit",
+        version: "1.0",
+        source: "deterministicRedirectNavigationCommit",
+        commitStatus: "failed",
+        committed: false,
+        committedState: null,
+        reason: "withdrawalContinuationChanged",
+      };
+    }
+  }
+
   const currentGuidedConstructionStep =
   Number(
     state?.pending
@@ -40690,7 +40767,7 @@ const sameResolvedCaptureLocation = Boolean(
 );
 
 const sameExactLocation =
-  sameSoWhatRevisionActivity &&
+  !withdrawing && sameSoWhatRevisionActivity &&
   (guidedConstructionActive
     ? sameGuidedConstructionLocation
     : sameRawPendingLocation || sameResolvedCaptureLocation);
@@ -41520,6 +41597,23 @@ async function executeStudentRuntime(state, message, onCaptureBoundary) {
   return resolvedState;
 }
 
+    if (clarificationValidation?.navigationAuthorized === true &&
+        clarificationCommit?.committed !== true) {
+      s.redirectNavigationBoundary = {
+        ...activeRedirectNavigationBoundary,
+        status: "notAuthorized",
+        interpretation: structuredClone(clarificationInterpretation),
+        validation: {
+          ...structuredClone(clarificationValidation),
+          validationStatus: "notAuthorized",
+          navigationAuthorized: false,
+          resolvedTarget: null,
+          validationEvidence: ["authorizedNavigationCouldNotBeCommitted"],
+        },
+      };
+      return s;
+    }
+
     if (
       clarificationValidation?.validationStatus ===
       "notAuthorized"
@@ -41550,23 +41644,24 @@ async function executeStudentRuntime(state, message, onCaptureBoundary) {
         clarificationValidation
       );
 
+    const superseded = clarificationInterpretation?.supersedesPriorIntent === true;
     const retainCurrentResolution =
-      clarificationValidation?.validationStatus ===
-        "clarificationRequired" &&
-      clarificationInterpretation?.interpretationStatus ===
-        "redirectObserved" &&
-      currentResolutionLevel >= priorResolutionLevel;
+      clarificationValidation?.validationStatus === "clarificationRequired" &&
+      clarificationInterpretation?.interpretationStatus === "redirectObserved" &&
+      (superseded || currentResolutionLevel >= priorResolutionLevel);
 
     const clarificationMadeProgress =
-      retainCurrentResolution &&
+      !superseded && retainCurrentResolution &&
       currentResolutionLevel > priorResolutionLevel;
+    const clarificationTurns = (Number.isInteger(activeRedirectNavigationBoundary.clarificationTurns)
+      ? activeRedirectNavigationBoundary.clarificationTurns : 0) + 1;
 
-    // A genuine advance permits clarification of the next missing
-    // target reference. Only consecutive no-progress turns exhaust it.
-    if (
+    // A genuinely new target can replace the old one, but a lateral
+    // change does not reset the budget. Cap all unresolved answers.
+    if (clarificationTurns >= 6 || (
       !clarificationMadeProgress &&
       activeRedirectNavigationBoundary.clarificationCount === 1
-    ) {
+    )) {
       return finishRedirectClarification(
         s,
         activeRedirectNavigationBoundary,
@@ -41579,6 +41674,7 @@ async function executeStudentRuntime(state, message, onCaptureBoundary) {
 
       clarificationCount:
         clarificationMadeProgress ? 0 : 1,
+      clarificationTurns,
 
       interpretation: structuredClone(
         retainCurrentResolution
@@ -41596,19 +41692,31 @@ async function executeStudentRuntime(state, message, onCaptureBoundary) {
     return s;
   }
 
-  const redirectEligibility =
-    buildRedirectInterpretationEligibility(
-      s,
-      msg
-    );
+  const activeRefinement = getActivePurposefulRefinement(s);
+  const withdrawal = buildRedirectWithdrawalContinuation(s);
+  const nativeAdditionMenu = ["offerAnotherMainIdea", "offerAnotherDetail"].includes(s.pending?.type);
+  const nativeOptionalDecline = !activeRefinement && s.interactionMode === "build" &&
+    (nativeAdditionMenu || withdrawal?.kind === "optionalAddition") &&
+    (msg === "2" || isNegative(msg));
 
-  const redirectInterpretation =
-    redirectEligibility
-      ?.eligible === true
-      ? await interpretRedirectIntent(
-          s,
-          msg
-        )
+  const redirectEligibility =
+    buildRedirectInterpretationEligibility(s, msg);
+
+  const redirectInterpretation = nativeOptionalDecline
+    ? {
+        artifactType: "redirectInterpretation",
+        version: "1.0",
+        source: "deterministicOptionalCaptureChoice",
+        interpretationStatus: "redirectObserved",
+        redirectIntent: "leaveCurrentPath",
+        requestedTarget: { component: "unspecified", mainIdeaReference: "unspecified", detailReference: "unspecified" },
+        requestedOperation: "unspecified",
+        currentPathDisposition: "decline",
+        evidenceText: msg,
+        confidence: 1,
+      }
+    : redirectEligibility?.eligible === true
+      ? await interpretRedirectIntent(s, msg)
       : null;
 
     const redirectValidation =
@@ -41677,11 +41785,19 @@ async function executeStudentRuntime(state, message, onCaptureBoundary) {
   return committedState;
 }
 
+    const transitionFailed = redirectValidation?.navigationAuthorized === true &&
+      redirectNavigationCommit?.committed !== true;
+    const effectiveRedirectValidation = transitionFailed
+      ? {
+          ...redirectValidation,
+          validationStatus: "notAuthorized",
+          navigationAuthorized: false,
+          resolvedTarget: null,
+          validationEvidence: ["authorizedNavigationCouldNotBeCommitted"],
+        }
+      : redirectValidation;
     const redirectValidationStatus =
-    cleanText(
-      redirectValidation
-        ?.validationStatus || ""
-    );
+      cleanText(effectiveRedirectValidation?.validationStatus || "");
 
   if (
     redirectValidationStatus ===
@@ -41703,6 +41819,7 @@ async function executeStudentRuntime(state, message, onCaptureBoundary) {
         redirectValidationStatus,
 
       clarificationCount: 0,
+      clarificationTurns: 0,
 
       resumePrompt:
         redirectValidationStatus === "clarificationRequired"
@@ -41726,9 +41843,7 @@ async function executeStudentRuntime(state, message, onCaptureBoundary) {
           : null,
 
       validation:
-        structuredClone(
-          redirectValidation
-        ),
+        structuredClone(effectiveRedirectValidation),
     };
 
     return boundaryState;
@@ -42846,9 +42961,21 @@ displayIcon:
   const revisePendingType =
     s.pending.revisePendingType;
 
-  s.pending = s.pending.canonicalRevisionPending
-    ? structuredClone(s.pending.canonicalRevisionPending)
+  const resumePending = structuredClone(s.pending);
+  const canonical = resumePending.canonicalRevisionPending;
+  const target = resumePending.component === "mainIdeas"
+    ? { mainIdeaIndex: canonical?.index ?? 0 }
+    : resumePending.component === "details"
+      ? { detailMainIdeaIndex: canonical?.index ?? 0, detailIndex: canonical?.detailIndex ?? 0 }
+      : {};
+  s.pending = canonical
+    ? structuredClone(canonical)
     : { type: revisePendingType };
+  s.pending.acceptedRevisionContinuation = {
+    artifactType: "acceptedRevisionContinuation",
+    target,
+    resumePending,
+  };
 
   return s;
 }
@@ -42988,7 +43115,8 @@ if (s.pending?.type === "confirmMainIdeas") {
       return s;
     }
 
-    s.pending = { type: "confirmMainIdeas" };
+    // Explicit decline is handled by the shared navigation transaction.
+    // An unrecognized response does not silently close an offer.
     return s;
   }
 
@@ -43009,7 +43137,7 @@ if (s.pending?.type === "confirmMainIdeas") {
       s,
       msg,
       {
-        captureMode: "optional",
+        captureMode: getIdeaList(s).length < 2 ? "required" : "optional",
       }
     );
 
@@ -43051,7 +43179,10 @@ if (s.pending?.type === "offerAnotherDetail") {
   }
 
   if (isNegative(normalized) || normalized === "2") {
-    s.pending = { type: "confirmDetails", index: idx };
+    if (arr.length >= 2 && Number.isInteger(idx) &&
+        idx >= 0 && cleanText(getIdeaList(s)[idx])) {
+      s.pending = { type: "confirmDetails", index: idx };
+    }
     return s;
   }
 
@@ -45381,8 +45512,11 @@ if (
     ?.status ===
     "notAuthorized"
 ) {
-  redirectBoundaryResponse =
-    `I understand that you want to move to a different part of your Frame, but that part isn't available to work on right now.\n\n${normalNextQ}`;
+  const failedTransition = redirectNavigationBoundary.validation
+    ?.validationEvidence?.includes("authorizedNavigationCouldNotBeCommitted");
+  redirectBoundaryResponse = failedTransition
+    ? `I couldn't switch tasks just now. Your accepted thinking is still in your Frame.\n\n${normalNextQ}`
+    : `I understand that you want to move to a different part of your Frame, but that part isn't available to work on right now.\n\n${normalNextQ}`;
 }
 
 let redirectSuccessAcknowledgment =
@@ -45421,8 +45555,13 @@ const pendingType =
     "declineCurrentPath"
 ) {
   if (
-    pendingType ===
-      "offerAnotherMainIdea"
+    resolvedTarget?.withdrawalKind === "acceptedWorkRevision"
+  ) {
+    redirectSuccessAcknowledgment =
+      "Of course — let's keep the thinking you've already written.";
+  } else if (
+      pendingType === "offerAnotherMainIdea" ||
+      pendingType === "collectAnotherMainIdea"
   ) {
     redirectSuccessAcknowledgment =
       "That's okay — you can keep the Main Ideas you have.";
